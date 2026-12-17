@@ -1,14 +1,17 @@
-// Janela egui: lista de dispositivos à esquerda, abas por dispositivo.
+// Janela egui: tema OLED, lista de dispositivos à esquerda, abas por dispositivo.
 
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use eframe::egui;
+use egui::{Align2, Color32, CornerRadius, FontId, Vec2};
 
 use crate::audio;
 use crate::config::Config;
+use crate::device_art;
 use crate::macros::{MacroCmd, MacroDef, MacroState, RemapRule};
+use crate::theme;
 use crate::worker::{Action, DeviceKey, DeviceKind, DeviceView, Job, Shared};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -139,14 +142,123 @@ fn code_label(choices: &[(u16, &'static str)], code: u16) -> String {
         .unwrap_or_else(|| format!("código {code}"))
 }
 
+fn truncar(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        s.to_string()
+    } else {
+        format!(
+            "{}…",
+            s.chars().take(max.saturating_sub(1)).collect::<String>()
+        )
+    }
+}
+
+fn chip(ui: &mut egui::Ui, text: &str) {
+    egui::Frame::new()
+        .fill(theme::SURFACE2)
+        .stroke(egui::Stroke::new(1.0, theme::BORDER))
+        .corner_radius(CornerRadius::same(99))
+        .inner_margin(egui::Margin::symmetric(8, 2))
+        .show(ui, |ui| {
+            ui.label(egui::RichText::new(text).size(10.5).color(theme::MUTED));
+        });
+}
+
+fn muted(ui: &mut egui::Ui, text: impl Into<String>) {
+    ui.label(
+        egui::RichText::new(text.into())
+            .size(11.5)
+            .color(theme::MUTED),
+    );
+}
+
+fn battery_bar(ui: &mut egui::Ui, id: egui::Id, frac: f32, color: Color32) {
+    let w = ui.available_width().clamp(120.0, 360.0);
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 10.0), egui::Sense::hover());
+    let animated = ui
+        .ctx()
+        .animate_value_with_time(id, frac.clamp(0.0, 1.0), 0.8);
+    let painter = ui.painter();
+    painter.rect_filled(rect, CornerRadius::same(5), theme::SURFACE2);
+    let mut fill = rect;
+    fill.set_width(rect.width() * animated);
+    if fill.width() > 4.0 {
+        painter.rect_filled(fill, CornerRadius::same(5), color);
+    }
+}
+
+fn device_card(ui: &mut egui::Ui, d: &DeviceView, selected: bool) -> egui::Response {
+    let id = egui::Id::unique(("devcard", &d.key.path, d.key.index));
+    let desired = Vec2::new(ui.available_width(), 54.0);
+    let (rect, resp) = ui.allocate_exact_size(desired, egui::Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &d.name));
+    let target = if selected {
+        1.0
+    } else if resp.hovered() {
+        0.55
+    } else {
+        0.0
+    };
+    let t = ui.ctx().animate_value_with_time(id, target, 0.15);
+    let bg = theme::lerp_color(theme::BG, theme::SURFACE2, t);
+    let painter = ui.painter();
+    painter.rect_filled(rect, CornerRadius::same(10), bg);
+    if selected {
+        let bar = egui::Rect::from_min_size(
+            rect.min + Vec2::new(0.0, 9.0),
+            Vec2::new(3.0, rect.height() - 18.0),
+        );
+        painter.rect_filled(bar, CornerRadius::same(2), theme::ACCENT);
+    }
+    painter.text(
+        rect.left_top() + Vec2::new(12.0, 9.0),
+        Align2::LEFT_TOP,
+        truncar(&d.name, 32),
+        FontId::proportional(12.5),
+        if selected {
+            theme::TEXT
+        } else {
+            Color32::from_rgb(0xD0, 0xD0, 0xD0)
+        },
+    );
+    let mut meta = d.kind.label().to_string();
+    if let Some(b) = &d.battery {
+        meta.push_str("  ·  ");
+        if let Some(p) = b.percent {
+            meta.push_str(&format!("{p}%"));
+        } else if let Some(mv) = b.millivolts {
+            meta.push_str(&format!("{mv} mV"));
+        }
+    }
+    painter.text(
+        rect.left_top() + Vec2::new(12.0, 30.0),
+        Align2::LEFT_TOP,
+        meta,
+        FontId::proportional(11.0),
+        theme::MUTED,
+    );
+    let dot = egui::Pos2::new(rect.right() - 14.0, rect.center().y);
+    painter.circle_filled(
+        dot,
+        3.0,
+        if d.battery.is_some() {
+            theme::OK.gamma_multiply(0.9)
+        } else {
+            theme::MUTED.gamma_multiply(0.5)
+        },
+    );
+    resp
+}
+
 impl HidraApp {
     pub fn new(
-        _cc: &eframe::CreationContext<'_>,
+        cc: &eframe::CreationContext<'_>,
         shared: Arc<Mutex<Shared>>,
         worker_tx: Sender<Job>,
         macro_shared: Arc<Mutex<MacroState>>,
         macro_tx: Sender<MacroCmd>,
     ) -> Self {
+        theme::apply(&cc.egui_ctx);
         let config = Config::load();
         let _ = macro_tx.send(MacroCmd::ListDevices);
         Self {
@@ -192,9 +304,11 @@ impl HidraApp {
 
     fn render_top(&mut self, ui: &mut egui::Ui, status: &str, scanning: bool) {
         egui::Panel::top("topo").show(ui, |ui| {
+            ui.add_space(4.0);
             ui.horizontal(|ui| {
-                ui.heading("Hidra");
-                ui.separator();
+                ui.label(egui::RichText::new("●").color(theme::ACCENT).size(11.0));
+                ui.label(egui::RichText::new("Hidra").size(17.0).strong());
+                ui.add_space(6.0);
                 if ui.button("Atualizar").clicked() {
                     let _ = self.worker_tx.send(Job {
                         action: Action::Refresh,
@@ -205,38 +319,35 @@ impl HidraApp {
                 if scanning {
                     ui.spinner();
                 }
-                ui.label(status);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    muted(ui, status);
+                });
             });
-            ui.add_space(2.0);
+            ui.add_space(4.0);
         });
     }
 
     fn render_sidebar(&mut self, ui: &mut egui::Ui, devices: &[DeviceView]) {
         egui::Panel::left("dispositivos")
             .resizable(true)
-            .default_size(260.0)
+            .default_size(270.0)
             .show(ui, |ui| {
-                ui.add_space(6.0);
-                ui.strong("Dispositivos");
-                ui.separator();
+                ui.add_space(8.0);
+                ui.label(
+                    egui::RichText::new("DISPOSITIVOS")
+                        .size(10.0)
+                        .color(theme::MUTED),
+                );
+                ui.add_space(4.0);
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     for d in devices {
                         let selected = self.selected.as_ref() == Some(&d.key);
-                        let text = format!("{}  ·  {}", d.name, d.kind.label());
-                        if ui.selectable_label(selected, text).clicked() {
+                        if device_card(ui, d, selected).clicked() {
                             self.selected = Some(d.key.clone());
                             self.tab = Tab::Status;
                             self.config.selected_device = Some(d.name.clone());
                             self.config.save();
                             self.load_drafts(d);
-                        }
-                        if let Some(b) = &d.battery {
-                            let txt = match (b.percent, b.millivolts) {
-                                (Some(p), _) => format!("{p}% · {}", b.status),
-                                (None, Some(mv)) => format!("{mv} mV · {}", b.status),
-                                _ => b.status.clone(),
-                            };
-                            ui.small(format!("    {txt}"));
                         }
                         ui.add_space(4.0);
                     }
@@ -245,123 +356,178 @@ impl HidraApp {
     }
 
     fn render_status(&mut self, ui: &mut egui::Ui, d: &DeviceView) {
-        egui::Grid::new("status_grid")
-            .num_columns(2)
-            .spacing([12.0, 6.0])
-            .show(ui, |ui| {
-                ui.strong("Nome");
-                ui.label(&d.name);
-                ui.end_row();
-                ui.strong("Tipo");
-                ui.label(d.kind.label());
-                ui.end_row();
-                ui.strong("HID++");
-                ui.label(&d.protocol);
-                ui.end_row();
-                ui.strong("Firmware");
-                ui.label(d.firmware.clone().unwrap_or_else(|| "n/d".into()));
-                ui.end_row();
-                ui.strong("Nó");
-                ui.monospace(format!("{} índice {}", d.key.path, d.key.index));
-                ui.end_row();
-                if let Some(buttons) = d.buttons {
-                    ui.strong("Controles");
-                    ui.label(format!("{buttons}"));
-                    ui.end_row();
+        theme::card().show(ui, |ui| {
+            device_art::draw(ui, d.kind, 128.0);
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new(&d.name).size(16.0).strong());
+                chip(ui, d.kind.label());
+                chip(ui, &format!("HID++ {}", d.protocol));
+                if let Some(fw) = &d.firmware {
+                    chip(ui, &format!("fw {fw}"));
                 }
             });
+            ui.add_space(4.0);
+            match &d.battery {
+                Some(b) => {
+                    ui.horizontal(|ui| {
+                        if let Some(p) = b.percent {
+                            ui.label(egui::RichText::new(format!("{p}%")).size(28.0).strong());
+                        } else if let Some(mv) = b.millivolts {
+                            ui.label(egui::RichText::new(format!("{mv} mV")).size(28.0).strong());
+                        }
+                        ui.vertical(|ui| {
+                            let frac = b
+                                .percent
+                                .map(|p| p as f32 / 100.0)
+                                .or_else(|| b.millivolts.map(|mv| (mv as f32 - 3000.0) / 1200.0))
+                                .unwrap_or(0.0);
+                            battery_bar(
+                                ui,
+                                egui::Id::unique(("bat", &d.key.path, d.key.index)),
+                                frac,
+                                theme::battery_color(b.percent),
+                            );
+                            if !b.status.is_empty() {
+                                muted(ui, &b.status);
+                            }
+                        });
+                    });
+                }
+                None => muted(ui, "sem leitura de bateria"),
+            }
+        });
         ui.add_space(10.0);
-        ui.strong("Bateria");
-        if let Some(b) = &d.battery {
-            if let Some(p) = b.percent {
-                ui.add(
-                    egui::ProgressBar::new(p as f32 / 100.0)
-                        .text(format!("{p}%"))
-                        .desired_width(220.0),
-                );
-            }
-            if let Some(mv) = b.millivolts {
-                ui.label(format!("{mv} mV"));
-            }
-            ui.label(&b.status);
-        } else {
-            ui.weak("sem leitura de bateria");
-        }
+        theme::card().show(ui, |ui| {
+            egui::Grid::new("status_grid")
+                .num_columns(2)
+                .spacing([14.0, 7.0])
+                .show(ui, |ui| {
+                    ui.label(egui::RichText::new("Nó").color(theme::MUTED));
+                    ui.monospace(format!("{} índice {}", d.key.path, d.key.index));
+                    ui.end_row();
+                    if let Some(buttons) = d.buttons {
+                        ui.label(egui::RichText::new("Controles").color(theme::MUTED));
+                        ui.label(format!("{buttons}"));
+                        ui.end_row();
+                    }
+                    if let Some(dpi) = &d.dpi {
+                        ui.label(egui::RichText::new("Sensor").color(theme::MUTED));
+                        ui.label(format!(
+                            "{} sensor(es) · faixa {}–{} · passo {}",
+                            dpi.sensors, dpi.min, dpi.max, dpi.step
+                        ));
+                        ui.end_row();
+                    }
+                });
+        });
         ui.add_space(10.0);
-        egui::CollapsingHeader::new(format!("Features ({})", d.features.len())).show(ui, |ui| {
-            for (id, name) in &d.features {
-                ui.monospace(format!("{name}  0x{id:04X}"));
-            }
+        theme::card().show(ui, |ui| {
+            egui::CollapsingHeader::new(
+                egui::RichText::new(format!("Features ({})", d.features.len())).color(theme::MUTED),
+            )
+            .show(ui, |ui| {
+                for (id, name) in &d.features {
+                    ui.monospace(
+                        egui::RichText::new(format!("{name}  0x{id:04X}")).color(theme::MUTED),
+                    );
+                }
+            });
         });
     }
 
     fn render_mouse(&mut self, ui: &mut egui::Ui, d: &DeviceView) {
         let Some(dpi) = &d.dpi else {
-            ui.weak("Este dispositivo não expõe DPI ajustável.");
+            muted(ui, "Este dispositivo não expõe DPI ajustável.");
             return;
         };
-        ui.strong("DPI");
-        let mut resumo = format!("{} sensor(es) · atual {}", dpi.sensors, dpi.current);
-        if dpi.default > 0 {
-            resumo.push_str(&format!(" · padrão {}", dpi.default));
-        }
-        if dpi.max > 0 {
-            resumo.push_str(&format!(" · faixa {}–{}", dpi.min, dpi.max));
-        }
-        if dpi.step > 0 {
-            resumo.push_str(&format!(" · passo {}", dpi.step));
-        }
-        ui.label(resumo);
-        if !dpi.supported.is_empty() {
-            egui::ComboBox::from_id_salt("dpi_combo")
-                .selected_text(format!("{} DPI", self.dpi_draft))
-                .show_ui(ui, |ui| {
-                    for v in &dpi.supported {
-                        ui.selectable_value(&mut self.dpi_draft, *v, format!("{v} DPI"));
-                    }
-                });
-        } else {
-            let min = dpi.min.max(100);
-            let max = dpi.max.max(12000);
-            let step = if dpi.step > 0 { dpi.step as f64 } else { 50.0 };
-            ui.add(
-                egui::Slider::new(&mut self.dpi_draft, min..=max)
-                    .step_by(step)
-                    .suffix(" DPI"),
-            );
-        }
-        if ui.button("Aplicar DPI").clicked() {
-            self.send(Action::SetDpi, &d.key, self.dpi_draft);
-            self.drafts_for = None;
-        }
-        ui.add_space(10.0);
-        ui.strong("Taxa de polling");
-        if let Some(rr) = &d.report_rate {
-            if rr.supported_hz.is_empty() {
-                ui.label(format!("{} Hz", rr.current_hz));
-            } else {
-                egui::ComboBox::from_id_salt("poll_combo")
-                    .selected_text(format!("{} Hz", self.poll_draft))
+        theme::card().show(ui, |ui| {
+            ui.label(egui::RichText::new("DPI").size(10.5).color(theme::MUTED));
+            let mut resumo = format!("{} sensor(es) · atual {}", dpi.sensors, dpi.current);
+            if dpi.default > 0 {
+                resumo.push_str(&format!(" · padrão {}", dpi.default));
+            }
+            if dpi.max > 0 {
+                resumo.push_str(&format!(" · faixa {}–{}", dpi.min, dpi.max));
+            }
+            if dpi.step > 0 {
+                resumo.push_str(&format!(" · passo {}", dpi.step));
+            }
+            muted(ui, resumo);
+            ui.add_space(4.0);
+            if !dpi.supported.is_empty() {
+                egui::ComboBox::from_id_salt("dpi_combo")
+                    .selected_text(format!("{} DPI", self.dpi_draft))
                     .show_ui(ui, |ui| {
-                        for v in &rr.supported_hz {
-                            ui.selectable_value(&mut self.poll_draft, *v, format!("{v} Hz"));
+                        for v in &dpi.supported {
+                            ui.selectable_value(&mut self.dpi_draft, *v, format!("{v} DPI"));
                         }
                     });
-                if ui.button("Aplicar polling").clicked() {
-                    self.send(Action::SetReportRate, &d.key, self.poll_draft as u32);
-                    self.drafts_for = None;
-                }
+            } else {
+                let min = dpi.min.max(100);
+                let max = dpi.max.max(12000);
+                let step = if dpi.step > 0 { dpi.step as f64 } else { 50.0 };
+                ui.add(
+                    egui::Slider::new(&mut self.dpi_draft, min..=max)
+                        .step_by(step)
+                        .suffix(" DPI"),
+                );
             }
-        } else {
-            ui.weak("n/d neste dispositivo");
-        }
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                muted(
+                    ui,
+                    "O sensor aplica na hora; o perfil onboard pode sobrescrever.",
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("Aplicar DPI").clicked() {
+                        self.send(Action::SetDpi, &d.key, self.dpi_draft);
+                        self.drafts_for = None;
+                    }
+                });
+            });
+        });
         ui.add_space(10.0);
-        ui.weak(
-            "O sensor aplica na hora; o perfil onboard do mouse pode sobrescrever o valor ativo.",
-        );
+        theme::card().show(ui, |ui| {
+            ui.label(
+                egui::RichText::new("TAXA DE POLLING")
+                    .size(10.5)
+                    .color(theme::MUTED),
+            );
+            match &d.report_rate {
+                Some(rr) if !rr.supported_hz.is_empty() => {
+                    ui.horizontal(|ui| {
+                        for v in &rr.supported_hz {
+                            if ui
+                                .selectable_label(self.poll_draft == *v, format!("{v} Hz"))
+                                .clicked()
+                            {
+                                self.poll_draft = *v;
+                            }
+                        }
+                    });
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        muted(
+                            ui,
+                            "O firmware do G305 só aceita mudar pelo perfil onboard.",
+                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.button("Aplicar polling").clicked() {
+                                self.send(Action::SetReportRate, &d.key, self.poll_draft as u32);
+                                self.drafts_for = None;
+                            }
+                        });
+                    });
+                }
+                Some(rr) => {
+                    ui.label(format!("{} Hz", rr.current_hz));
+                }
+                None => muted(ui, "n/d neste dispositivo"),
+            }
+        });
     }
 
-    fn render_macros(&mut self, ui: &mut egui::Ui, d: &DeviceView) {
+    fn render_macros(&mut self, ui: &mut egui::Ui) {
         let (devices, recording, last_recorded, remapping, msg) = {
             let m = self.macro_shared.lock().unwrap();
             (
@@ -373,113 +539,123 @@ impl HidraApp {
             )
         };
         if let Some(rec) = &last_recorded
-            && self.loaded_record_name.as_deref() != Some(rec.name.as_str()) {
-                self.macro_name = rec.name.clone();
-                self.loaded_record_name = Some(rec.name.clone());
-            }
+            && self.loaded_record_name.as_deref() != Some(rec.name.as_str())
+        {
+            self.macro_name = rec.name.clone();
+            self.loaded_record_name = Some(rec.name.clone());
+        }
 
-        ui.strong("Macro");
-        egui::ComboBox::from_id_salt("rec_dev")
-            .selected_text(
-                self.record_device
-                    .and_then(|i| devices.get(i))
-                    .map(|(_, n)| n.clone())
-                    .unwrap_or_else(|| "escolha o dispositivo".into()),
-            )
-            .show_ui(ui, |ui| {
-                for (i, (_, name)) in devices.iter().enumerate() {
-                    ui.selectable_value(&mut self.record_device, Some(i), name);
-                }
-            });
-        ui.horizontal(|ui| {
-            if recording.is_none() {
-                let can = self.record_device.and_then(|i| devices.get(i)).is_some();
-                if ui.add_enabled(can, egui::Button::new("Gravar")).clicked()
-                    && let Some((path, _)) = self.record_device.and_then(|i| devices.get(i)) {
+        theme::card().show(ui, |ui| {
+            ui.label(egui::RichText::new("MACRO").size(10.5).color(theme::MUTED));
+            egui::ComboBox::from_id_salt("rec_dev")
+                .selected_text(
+                    self.record_device
+                        .and_then(|i| devices.get(i))
+                        .map(|(_, n)| n.clone())
+                        .unwrap_or_else(|| "escolha o dispositivo".into()),
+                )
+                .show_ui(ui, |ui| {
+                    for (i, (_, name)) in devices.iter().enumerate() {
+                        ui.selectable_value(&mut self.record_device, Some(i), name);
+                    }
+                });
+            ui.horizontal(|ui| {
+                if recording.is_none() {
+                    let can = self.record_device.and_then(|i| devices.get(i)).is_some();
+                    if ui.add_enabled(can, egui::Button::new("Gravar")).clicked()
+                        && let Some((path, _)) = self.record_device.and_then(|i| devices.get(i))
+                    {
                         let _ = self.macro_tx.send(MacroCmd::StartRecord(path.clone()));
                     }
-            } else if ui.button("Parar").clicked() {
-                let _ = self.macro_tx.send(MacroCmd::Stop);
+                } else if ui.button("Parar").clicked() {
+                    let _ = self.macro_tx.send(MacroCmd::Stop);
+                }
+                if let Some(rec) = &recording {
+                    ui.spinner();
+                    ui.label(format!("gravando de {rec}"));
+                }
+            });
+            if let Some(rec) = &last_recorded {
+                ui.horizontal(|ui| {
+                    muted(ui, format!("{} evento(s):", rec.events.len()));
+                    ui.text_edit_singleline(&mut self.macro_name);
+                    if ui.button("Salvar macro").clicked() {
+                        let mut m = MacroDef {
+                            name: self.macro_name.trim().to_string(),
+                            events: rec.events.clone(),
+                        };
+                        if m.name.is_empty() {
+                            m.name = rec.name.clone();
+                        }
+                        self.config.macros.push(m);
+                        self.config.save();
+                    }
+                    if ui.button("Tocar").clicked() {
+                        let _ = self.macro_tx.send(MacroCmd::Play(rec.clone()));
+                    }
+                });
             }
-            if let Some(rec) = &recording {
-                ui.spinner();
-                ui.label(format!("gravando de {rec}"));
+            let mut to_delete = None;
+            for (i, m) in self.config.macros.iter().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.monospace(&m.name);
+                    muted(ui, format!("({} eventos)", m.events.len()));
+                    if ui.small_button("Tocar").clicked() {
+                        let _ = self.macro_tx.send(MacroCmd::Play(m.clone()));
+                    }
+                    if ui.small_button("Apagar").clicked() {
+                        to_delete = Some(i);
+                    }
+                });
+            }
+            if let Some(i) = to_delete {
+                self.config.macros.remove(i);
+                self.config.save();
             }
         });
-        if let Some(rec) = &last_recorded {
-            ui.horizontal(|ui| {
-                ui.label(format!("{} evento(s):", rec.events.len()));
-                ui.text_edit_singleline(&mut self.macro_name);
-                if ui.button("Salvar macro").clicked() {
-                    let mut m = MacroDef {
-                        name: self.macro_name.trim().to_string(),
-                        events: rec.events.clone(),
-                    };
-                    if m.name.is_empty() {
-                        m.name = rec.name.clone();
-                    }
-                    self.config.macros.push(m);
-                    self.config.save();
-                }
-                if ui.button("Tocar").clicked() {
-                    let _ = self.macro_tx.send(MacroCmd::Play(rec.clone()));
-                }
-            });
-        }
-        let mut to_delete = None;
-        for (i, m) in self.config.macros.iter().enumerate() {
-            ui.horizontal(|ui| {
-                ui.label(format!("{} ({} eventos)", m.name, m.events.len()));
-                if ui.small_button("Tocar").clicked() {
-                    let _ = self.macro_tx.send(MacroCmd::Play(m.clone()));
-                }
-                if ui.small_button("Apagar").clicked() {
-                    to_delete = Some(i);
-                }
-            });
-        }
-        if let Some(i) = to_delete {
-            self.config.macros.remove(i);
-            self.config.save();
-        }
 
-        ui.add_space(12.0);
-        ui.separator();
-        ui.strong("Remapear botão");
-        egui::ComboBox::from_id_salt("remap_dev")
-            .selected_text(
-                self.remap_device
-                    .and_then(|i| devices.get(i))
-                    .map(|(_, n)| n.clone())
-                    .unwrap_or_else(|| "escolha o dispositivo".into()),
-            )
-            .show_ui(ui, |ui| {
-                for (i, (_, name)) in devices.iter().enumerate() {
-                    ui.selectable_value(&mut self.remap_device, Some(i), name);
-                }
+        ui.add_space(10.0);
+        theme::card().show(ui, |ui| {
+            ui.label(
+                egui::RichText::new("REMAPEAR BOTÃO")
+                    .size(10.5)
+                    .color(theme::MUTED),
+            );
+            egui::ComboBox::from_id_salt("remap_dev")
+                .selected_text(
+                    self.remap_device
+                        .and_then(|i| devices.get(i))
+                        .map(|(_, n)| n.clone())
+                        .unwrap_or_else(|| "escolha o dispositivo".into()),
+                )
+                .show_ui(ui, |ui| {
+                    for (i, (_, name)) in devices.iter().enumerate() {
+                        ui.selectable_value(&mut self.remap_device, Some(i), name);
+                    }
+                });
+            let buttons = button_choices();
+            let keys = key_choices();
+            ui.horizontal(|ui| {
+                egui::ComboBox::from_id_salt("remap_btn")
+                    .selected_text(code_label(&buttons, self.remap_button))
+                    .show_ui(ui, |ui| {
+                        for (c, n) in &buttons {
+                            ui.selectable_value(&mut self.remap_button, *c, *n);
+                        }
+                    });
+                ui.label("→");
+                egui::ComboBox::from_id_salt("remap_key")
+                    .selected_text(code_label(&keys, self.remap_key))
+                    .show_ui(ui, |ui| {
+                        for (c, n) in &keys {
+                            ui.selectable_value(&mut self.remap_key, *c, *n);
+                        }
+                    });
             });
-        let buttons = button_choices();
-        let keys = key_choices();
-        ui.horizontal(|ui| {
-            egui::ComboBox::from_id_salt("remap_btn")
-                .selected_text(code_label(&buttons, self.remap_button))
-                .show_ui(ui, |ui| {
-                    for (c, n) in &buttons {
-                        ui.selectable_value(&mut self.remap_button, *c, *n);
-                    }
-                });
-            ui.label("→");
-            egui::ComboBox::from_id_salt("remap_key")
-                .selected_text(code_label(&keys, self.remap_key))
-                .show_ui(ui, |ui| {
-                    for (c, n) in &keys {
-                        ui.selectable_value(&mut self.remap_key, *c, *n);
-                    }
-                });
-        });
-        ui.horizontal(|ui| {
-            if ui.button("Adicionar regra").clicked()
-                && let Some((_, name)) = self.remap_device.and_then(|i| devices.get(i)) {
+            ui.horizontal(|ui| {
+                if ui.button("Adicionar regra").clicked()
+                    && let Some((_, name)) = self.remap_device.and_then(|i| devices.get(i))
+                {
                     self.config.remaps.push(RemapRule {
                         device_name: name.clone(),
                         button: self.remap_button,
@@ -487,9 +663,10 @@ impl HidraApp {
                     });
                     self.config.save();
                 }
-            if remapping.is_none() {
-                if ui.button("Ativar remapeamento").clicked()
-                    && let Some((path, name)) = self.remap_device.and_then(|i| devices.get(i)) {
+                if remapping.is_none() {
+                    if ui.button("Ativar remapeamento").clicked()
+                        && let Some((path, name)) = self.remap_device.and_then(|i| devices.get(i))
+                    {
                         let rules: Vec<(u16, u16)> = self
                             .config
                             .remaps
@@ -497,97 +674,114 @@ impl HidraApp {
                             .filter(|r| &r.device_name == name)
                             .map(|r| (r.button, r.key))
                             .collect();
-                        if rules.is_empty() {
-                            // sem regras salvas, arma a escolhida agora
-                            let _ = self.macro_tx.send(MacroCmd::ArmRemap(
-                                path.clone(),
-                                vec![(self.remap_button, self.remap_key)],
-                            ));
+                        let rules = if rules.is_empty() {
+                            vec![(self.remap_button, self.remap_key)]
                         } else {
-                            let _ = self.macro_tx.send(MacroCmd::ArmRemap(path.clone(), rules));
-                        }
+                            rules
+                        };
+                        let _ = self.macro_tx.send(MacroCmd::ArmRemap(path.clone(), rules));
                     }
-            } else if ui.button("Parar remapeamento").clicked() {
-                let _ = self.macro_tx.send(MacroCmd::Stop);
-            }
-            if let Some(r) = &remapping {
-                ui.spinner();
-                ui.label(format!("ativo em {r}"));
-            }
-        });
-        let mut del = None;
-        for (i, r) in self.config.remaps.iter().enumerate() {
-            ui.horizontal(|ui| {
-                ui.small(format!(
-                    "{}: {} → {}",
-                    r.device_name,
-                    code_label(&buttons, r.button),
-                    code_label(&keys, r.key)
-                ));
-                if ui.small_button("x").clicked() {
-                    del = Some(i);
+                } else if ui.button("Parar remapeamento").clicked() {
+                    let _ = self.macro_tx.send(MacroCmd::Stop);
+                }
+                if let Some(r) = &remapping {
+                    ui.spinner();
+                    ui.label(format!("ativo em {r}"));
                 }
             });
-        }
-        if let Some(i) = del {
-            self.config.remaps.remove(i);
-            self.config.save();
-        }
-        if !msg.is_empty() {
-            ui.add_space(6.0);
-            ui.weak(msg);
-        }
-        let _ = d;
+            let mut del = None;
+            for (i, r) in self.config.remaps.iter().enumerate() {
+                ui.horizontal(|ui| {
+                    muted(
+                        ui,
+                        format!(
+                            "{}: {} → {}",
+                            r.device_name,
+                            code_label(&buttons, r.button),
+                            code_label(&keys, r.key)
+                        ),
+                    );
+                    if ui.small_button("x").clicked() {
+                        del = Some(i);
+                    }
+                });
+            }
+            if let Some(i) = del {
+                self.config.remaps.remove(i);
+                self.config.save();
+            }
+            if !msg.is_empty() {
+                ui.add_space(4.0);
+                muted(ui, msg);
+            }
+        });
     }
 
     fn render_audio(&mut self, ui: &mut egui::Ui, d: &DeviceView) {
-        ui.strong("Sidetone (retorno do próprio microfone)");
-        if d.sidetone.is_some() {
-            let r = ui.add(egui::Slider::new(&mut self.side_draft, 0..=100).suffix("%"));
-            if r.drag_stopped() {
-                self.send(Action::SetSidetone, &d.key, self.side_draft as u32);
-                self.drafts_for = None;
+        theme::card().show(ui, |ui| {
+            ui.label(
+                egui::RichText::new("SIDETONE")
+                    .size(10.5)
+                    .color(theme::MUTED),
+            );
+            if d.sidetone.is_some() {
+                let r = ui.add(egui::Slider::new(&mut self.side_draft, 0..=100).suffix("%"));
+                if r.drag_stopped() {
+                    self.send(Action::SetSidetone, &d.key, self.side_draft as u32);
+                    self.drafts_for = None;
+                }
+            } else {
+                muted(ui, "n/d neste dispositivo");
             }
-        } else {
-            ui.weak("n/d neste dispositivo");
-        }
+        });
         ui.add_space(10.0);
-        ui.strong("Saída de áudio (PipeWire)");
-        let r = ui.add(
-            egui::Slider::new(&mut self.vol, 0..=100)
-                .suffix("%")
-                .text("volume"),
-        );
-        if r.changed() {
-            audio::set_sink_volume(self.vol);
-            self.last_audio_edit = Instant::now();
-        }
-        if ui.checkbox(&mut self.vol_muted, "mudo").changed() {
-            audio::set_sink_mute(self.vol_muted);
-            self.last_audio_edit = Instant::now();
-        }
-        ui.add_space(8.0);
-        ui.strong("Microfone");
-        let r = ui.add(
-            egui::Slider::new(&mut self.mic, 0..=100)
-                .suffix("%")
-                .text("volume"),
-        );
-        if r.changed() {
-            audio::set_mic_volume(self.mic);
-            self.last_audio_edit = Instant::now();
-        }
-        if ui.checkbox(&mut self.mic_muted, "mudo").changed() {
-            audio::set_mic_mute(self.mic_muted);
-            self.last_audio_edit = Instant::now();
-        }
+        theme::card().show(ui, |ui| {
+            ui.label(
+                egui::RichText::new("SAÍDA DE ÁUDIO · PIPEWIRE")
+                    .size(10.5)
+                    .color(theme::MUTED),
+            );
+            let r = ui.add(
+                egui::Slider::new(&mut self.vol, 0..=100)
+                    .suffix("%")
+                    .text("volume"),
+            );
+            if r.changed() {
+                audio::set_sink_volume(self.vol);
+                self.last_audio_edit = Instant::now();
+            }
+            if ui.checkbox(&mut self.vol_muted, "mudo").changed() {
+                audio::set_sink_mute(self.vol_muted);
+                self.last_audio_edit = Instant::now();
+            }
+            ui.add_space(8.0);
+            ui.label(
+                egui::RichText::new("MICROFONE")
+                    .size(10.5)
+                    .color(theme::MUTED),
+            );
+            let r = ui.add(
+                egui::Slider::new(&mut self.mic, 0..=100)
+                    .suffix("%")
+                    .text("volume"),
+            );
+            if r.changed() {
+                audio::set_mic_volume(self.mic);
+                self.last_audio_edit = Instant::now();
+            }
+            if ui.checkbox(&mut self.mic_muted, "mudo").changed() {
+                audio::set_mic_mute(self.mic_muted);
+                self.last_audio_edit = Instant::now();
+            }
+        });
     }
 }
 
 impl eframe::App for HidraApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-        ctx.request_repaint_after(Duration::from_millis(300));
+        // 30 fps para as animações do tema
+        ctx.request_repaint_after(Duration::from_millis(33));
         let (devices, status, scanning) = {
             let s = self.shared.lock().unwrap();
             (s.devices.clone(), s.status.clone(), s.scanning)
@@ -606,9 +800,10 @@ impl eframe::App for HidraApp {
             .as_ref()
             .and_then(|k| devices.iter().find(|d| &d.key == k).cloned());
         if let Some(v) = &selected_view
-            && self.drafts_for.as_ref() != Some(&v.key) {
-                self.load_drafts(v);
-            }
+            && self.drafts_for.as_ref() != Some(&v.key)
+        {
+            self.load_drafts(v);
+        }
 
         if self.tab == Tab::Audio && self.last_audio_edit.elapsed() > Duration::from_secs(3) {
             if let Some((v, m)) = audio::sink_volume() {
@@ -627,11 +822,14 @@ impl eframe::App for HidraApp {
         egui::CentralPanel::default().show(ui, |ui| {
             let Some(d) = selected_view else {
                 ui.centered_and_justified(|ui| {
-                    ui.label("Nenhum dispositivo HID++ encontrado. Conecte um periférico e clique em Atualizar.");
+                    muted(
+                        ui,
+                        "Nenhum dispositivo HID++ encontrado. Conecte um periférico e clique em Atualizar.",
+                    );
                 });
                 return;
             };
-            ui.add_space(4.0);
+            ui.add_space(6.0);
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut self.tab, Tab::Status, "Status");
                 if d.kind == DeviceKind::Mouse {
@@ -642,11 +840,11 @@ impl eframe::App for HidraApp {
                     ui.selectable_value(&mut self.tab, Tab::Audio, "Áudio");
                 }
             });
-            ui.separator();
+            ui.add_space(6.0);
             egui::ScrollArea::vertical().show(ui, |ui| match self.tab {
                 Tab::Status => self.render_status(ui, &d),
                 Tab::Mouse => self.render_mouse(ui, &d),
-                Tab::Macros => self.render_macros(ui, &d),
+                Tab::Macros => self.render_macros(ui),
                 Tab::Audio => self.render_audio(ui, &d),
             });
         });

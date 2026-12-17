@@ -2,9 +2,11 @@
 
 mod audio;
 mod config;
+mod device_art;
 mod gui;
 mod hidpp;
 mod macros;
+mod theme;
 mod worker;
 
 use std::sync::{Arc, Mutex, mpsc};

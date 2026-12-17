@@ -207,22 +207,23 @@ impl Worker {
         // O firmware aceita a escrita mas costuma devolver leituras velhas na
         // mesma conexão; o retrato mostra o valor que foi aceito.
         if result.is_ok()
-            && let Some(d) = shared.devices.iter_mut().find(|d| d.key == key) {
-                match job.action {
-                    Action::SetDpi => {
-                        if let Some(dpi) = &mut d.dpi {
-                            dpi.current = job.value;
-                        }
+            && let Some(d) = shared.devices.iter_mut().find(|d| d.key == key)
+        {
+            match job.action {
+                Action::SetDpi => {
+                    if let Some(dpi) = &mut d.dpi {
+                        dpi.current = job.value;
                     }
-                    Action::SetReportRate => {
-                        if let Some(rr) = &mut d.report_rate {
-                            rr.current_hz = job.value as u16;
-                        }
-                    }
-                    Action::SetSidetone => d.sidetone = Some(job.value as u8),
-                    _ => {}
                 }
+                Action::SetReportRate => {
+                    if let Some(rr) = &mut d.report_rate {
+                        rr.current_hz = job.value as u16;
+                    }
+                }
+                Action::SetSidetone => d.sidetone = Some(job.value as u8),
+                _ => {}
             }
+        }
     }
 }
 

@@ -312,9 +312,10 @@ impl Session {
             let lo = *id as u8;
             if let Ok(p) = self.hidpp.request_probe(FID_ROOT as u8, 0x00, &[hi, lo])
                 && let Some(&idx) = p.first()
-                    && idx != 0 {
-                        self.features.insert(*id, idx);
-                    }
+                && idx != 0
+            {
+                self.features.insert(*id, idx);
+            }
         }
     }
 
@@ -345,7 +346,9 @@ impl Session {
 
     pub fn feature_list(&self) -> Vec<(u16, String)> {
         let mut list: Vec<(u16, String)> = self
-            .features.keys().map(|id| (*id, feature_name(*id)))
+            .features
+            .keys()
+            .map(|id| (*id, feature_name(*id)))
             .collect();
         list.sort();
         list
@@ -386,9 +389,11 @@ impl Session {
         let n = *self.hidpp.request(f, 0x00, &[]).ok()?.first()?;
         for e in 0..n {
             if let Ok(p) = self.hidpp.request(f, 0x01, &[e])
-                && p.len() >= 3 && p[0] == 0 {
-                    return Some(format!("{}.{}", p[1], p[2]));
-                }
+                && p.len() >= 3
+                && p[0] == 0
+            {
+                return Some(format!("{}.{}", p[1], p[2]));
+            }
         }
         None
     }
@@ -396,63 +401,67 @@ impl Session {
     pub fn battery(&mut self) -> Option<BatteryInfo> {
         if let Some(f) = self.feature(FID_UNIFIED_BATTERY)
             && let Ok(p) = self.hidpp.request(f, 0x01, &[])
-                && !p.is_empty() {
-                    let percent = p[0].min(100);
-                    let charging = p.get(2).map(|s| s & 0x03).unwrap_or(0);
-                    let status = match charging {
-                        0 => "descarregando",
-                        1 => "carregando",
-                        2 => "carregando (lento)",
-                        3 => "carregado",
-                        _ => "?",
-                    };
-                    return Some(BatteryInfo {
-                        percent: Some(percent),
-                        millivolts: None,
-                        status: status.to_string(),
-                    });
-                }
+            && !p.is_empty()
+        {
+            let percent = p[0].min(100);
+            let charging = p.get(2).map(|s| s & 0x03).unwrap_or(0);
+            let status = match charging {
+                0 => "descarregando",
+                1 => "carregando",
+                2 => "carregando (lento)",
+                3 => "carregado",
+                _ => "?",
+            };
+            return Some(BatteryInfo {
+                percent: Some(percent),
+                millivolts: None,
+                status: status.to_string(),
+            });
+        }
         if let Some(f) = self.feature(FID_BATTERY_LEVEL_STATUS)
             && let Ok(p) = self.hidpp.request(f, 0x00, &[])
-                && !p.is_empty() {
-                    let percent = p[0].min(100);
-                    // p[1] = próximo nível, p[2] = código de status (0 = normal)
-                    let status = match p.get(2) {
-                        Some(0) | None => String::new(),
-                        Some(c) => format!("status {c}"),
-                    };
-                    return Some(BatteryInfo {
-                        percent: Some(percent),
-                        millivolts: None,
-                        status,
-                    });
-                }
+            && !p.is_empty()
+        {
+            let percent = p[0].min(100);
+            // p[1] = próximo nível, p[2] = código de status (0 = normal)
+            let status = match p.get(2) {
+                Some(0) | None => String::new(),
+                Some(c) => format!("status {c}"),
+            };
+            return Some(BatteryInfo {
+                percent: Some(percent),
+                millivolts: None,
+                status,
+            });
+        }
         if let Some(f) = self.feature(FID_BATTERY_VOLTAGE)
             && let Ok(p) = self.hidpp.request(f, 0x00, &[])
-                && p.len() >= 2 {
-                    let mv = u16::from_be_bytes([p[0], p[1]]);
-                    if mv > 0 {
-                        return Some(BatteryInfo {
-                            percent: None,
-                            millivolts: Some(mv),
-                            status: "voltagem".to_string(),
-                        });
-                    }
-                }
+            && p.len() >= 2
+        {
+            let mv = u16::from_be_bytes([p[0], p[1]]);
+            if mv > 0 {
+                return Some(BatteryInfo {
+                    percent: None,
+                    millivolts: Some(mv),
+                    status: "voltagem".to_string(),
+                });
+            }
+        }
         if let Some(f) = self.feature(FID_ADC_MEASUREMENT) {
             // fn 0 = medição (valor big-endian + unidade); 0x01 = mV.
             for cid in 0u8..=3 {
                 if let Ok(p) = self.hidpp.request_probe(f, 0x00, &[cid])
-                    && p.len() >= 2 {
-                        let mv = u16::from_be_bytes([p[0], p[1]]);
-                        if (2500..=5000).contains(&mv) {
-                            return Some(BatteryInfo {
-                                percent: None,
-                                millivolts: Some(mv),
-                                status: format!("ADC (cid {cid})"),
-                            });
-                        }
+                    && p.len() >= 2
+                {
+                    let mv = u16::from_be_bytes([p[0], p[1]]);
+                    if (2500..=5000).contains(&mv) {
+                        return Some(BatteryInfo {
+                            percent: None,
+                            millivolts: Some(mv),
+                            status: format!("ADC (cid {cid})"),
+                        });
                     }
+                }
             }
         }
         None
@@ -496,10 +505,11 @@ impl Session {
             info.min = 0;
         }
         if let Ok(p) = self.hidpp.request(f, 0x02, &[0])
-            && p.len() >= 5 {
-                info.current = u16::from_be_bytes([p[1], p[2]]) as u32;
-                info.default = u16::from_be_bytes([p[3], p[4]]) as u32;
-            }
+            && p.len() >= 5
+        {
+            info.current = u16::from_be_bytes([p[1], p[2]]) as u32;
+            info.default = u16::from_be_bytes([p[3], p[4]]) as u32;
+        }
         Some(info)
     }
 
@@ -512,9 +522,11 @@ impl Session {
         // versões novas ecoam o valor aplicado; versão 0 não ecoa
         let echoed = p.get(1..3).map(|s| u16::from_be_bytes([s[0], s[1]]));
         if let Some(e) = echoed
-            && e != 0 && e != d {
-                return Err(HidppError::Protocol(0x03));
-            }
+            && e != 0
+            && e != d
+        {
+            return Err(HidppError::Protocol(0x03));
+        }
         Ok(())
     }
 

@@ -263,17 +263,15 @@ fn remap(state: &Arc<Mutex<MacroState>>, path: &Path, map: &[(u16, u16)]) {
                     if ev.event_type() == EventType::KEY
                         && let Some(target) =
                             map.iter().find(|(b, _)| *b == ev.code()).map(|(_, k)| *k)
+                    {
+                        if ev.value() != 2
+                            && let Err(e) =
+                                virt.emit(&[InputEvent::new(EventType::KEY.0, target, ev.value())])
                         {
-                            if ev.value() != 2
-                                && let Err(e) = virt.emit(&[InputEvent::new(
-                                    EventType::KEY.0,
-                                    target,
-                                    ev.value(),
-                                )]) {
-                                    set_message(state, format!("injeção falhou: {e}"));
-                                }
-                            continue;
+                            set_message(state, format!("injeção falhou: {e}"));
                         }
+                        continue;
+                    }
                     let _ = virt.emit(&[ev]);
                 }
             }
