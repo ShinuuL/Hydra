@@ -1,0 +1,12 @@
+[package]
+name = "hidra"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+eframe = "0.38.1"
+egui = "0.38.1"
+evdev = "0.13.2"
+libc = "0.2.191"
+serde = { version = "1.0.230", features = ["derive"] }
+toml = "1.2.3"

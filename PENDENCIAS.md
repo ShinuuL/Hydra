@@ -1,0 +1,9 @@
+# Pendências
+
+- [ ] Trocar taxa de polling pelo perfil onboard (0x8100) no G305
+- [ ] DPI via perfil onboard para o valor ativo ser o que persiste
+- [ ] Confirmar os botões onboard do G305 (0x1B04 respondeu contagem 0)
+- [ ] Regra udev própria no empacotamento (hidraw + uinput)
+- [ ] Ícone e empacotamento (.desktop / AppImage)
+- [ ] Testar remapeamento com o mouse real em jogo
+- [ ] Equalizador/mic do headset (0x8300 só tem sidetone exposto)
