@@ -1,0 +1,5 @@
+# Hidra: acesso aos periféricos Logitech e ao uinput sem root.
+# Necessário fora desta máquina; aqui os ACLs do uaccess já existiam.
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="046d", TAG+="uaccess"
+SUBSYSTEM=="input", ATTRS{idVendor}=="046d", TAG+="uaccess"
+KERNEL=="uinput", TAG+="uaccess"

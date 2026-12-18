@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Hidra
+GenericName=Central de periféricos
+Comment=Ajuste mouse, headset e macros da Logitech falando HID++ direto
+Exec=hidra
+Icon=hidra
+Terminal=false
+Categories=Utility;Settings;HardwareSettings;
+Keywords=logitech;mouse;headset;teclado;hidpp;dpi;macro;
+StartupNotify=true

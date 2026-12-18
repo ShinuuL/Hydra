@@ -1,0 +1,39 @@
+# Maintainer: Gabriel Garcia <sofaltaumaletr@gmail.com>
+# Instalador local do Hidra para Arch/CachyOS.
+# Compila a árvore de trabalho atual (o repositório onde este diretório vive),
+# sem clonar nem baixar nada: makepkg -f dentro de packaging/arch.
+pkgname=hidra
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Central de periféricos Logitech para Linux com HID++ direto"
+arch=('x86_64')
+url="https://github.com/ShinuuL/Hydra"
+license=('custom')
+depends=('glibc' 'gcc-libs' 'libglvnd' 'libxkbcommon' 'wayland' 'libx11' 'libxcursor' 'libxrandr' 'libxi' 'fontconfig')
+optdepends=(
+    'wireplumber: controle de volume e equalizador (wpctl/pactl)'
+    'libpulse: equalizador (pactl)'
+    'pipewire: equalizador da saída'
+    'noto-fonts: tipografia do tema'
+)
+makedepends=('cargo' 'rust')
+source=()
+sha256sums=()
+
+build() {
+    cd "$startdir/../.."
+    cargo build --release --locked
+}
+
+package() {
+    cd "$startdir/../.."
+    install -Dm755 target/release/hidra "$pkgdir/usr/bin/hidra"
+    install -Dm644 packaging/arch/hidra.desktop \
+        "$pkgdir/usr/share/applications/hidra.desktop"
+    install -Dm644 assets/hidra-256.png \
+        "$pkgdir/usr/share/icons/hicolor/256x256/apps/hidra.png"
+    install -Dm644 assets/hidra-512.png \
+        "$pkgdir/usr/share/icons/hicolor/512x512/apps/hidra.png"
+    install -Dm644 packaging/arch/99-hidra.rules \
+        "$pkgdir/usr/lib/udev/rules.d/99-hidra.rules"
+}
