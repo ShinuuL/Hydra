@@ -127,6 +127,7 @@ pub fn escrever_eq(bandas: &[f32], high_pass: f32, alvo: &str) -> std::io::Resul
          \x20         node.name = \"{EQ_SINK}\"\n\
          \x20         node.description = \"Hidra Equalizador\"\n\
          \x20         media.class = Audio/Sink\n\
+         \x20         priority.session = 2000\n\
          \x20         audio.position = [ FL FR ]\n\
          \x20       }}\n\
          \x20       playback.props = {{\n\
