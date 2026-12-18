@@ -155,12 +155,15 @@ fn truncar(s: &str, max: usize) -> String {
 
 fn chip(ui: &mut egui::Ui, text: &str) {
     egui::Frame::new()
-        .fill(theme::SURFACE2)
-        .stroke(egui::Stroke::new(1.0, theme::BORDER))
+        .fill(theme::SURFACE)
+        .stroke(egui::Stroke::new(
+            1.0,
+            egui::Color32::from_rgb(0x23, 0x23, 0x23),
+        ))
         .corner_radius(CornerRadius::same(99))
-        .inner_margin(egui::Margin::symmetric(8, 2))
+        .inner_margin(egui::Margin::symmetric(9, 3))
         .show(ui, |ui| {
-            ui.label(egui::RichText::new(text).size(10.5).color(theme::MUTED));
+            ui.label(egui::RichText::new(text).size(11.0).color(theme::MUTED));
         });
 }
 
@@ -172,81 +175,156 @@ fn muted(ui: &mut egui::Ui, text: impl Into<String>) {
     );
 }
 
+// Card ocupando a largura toda da área, como no mockup.
+fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    theme::card().show(ui, |ui| {
+        ui.set_min_width(ui.available_width());
+        add(ui);
+    });
+}
+
+// Título de card do mockup: caixa alta pequena e apagada.
+fn card_title(ui: &mut egui::Ui, text: &str) {
+    ui.label(egui::RichText::new(text).size(11.0).color(theme::MUTED));
+    ui.add_space(8.0);
+}
+
+// Controle segmentado (abas/polling): grupo com borda e a opção ativa em branco.
+fn segmented<T: Copy + PartialEq>(ui: &mut egui::Ui, current: &mut T, items: &[(T, String)]) {
+    egui::Frame::new()
+        .fill(theme::SURFACE)
+        .stroke(egui::Stroke::new(1.0, theme::BORDER))
+        .corner_radius(CornerRadius::same(9))
+        .inner_margin(egui::Margin::same(2))
+        .show(ui, |ui| {
+            ui.scope(|ui| {
+                ui.visuals_mut().widgets.inactive.bg_fill = Color32::TRANSPARENT;
+                ui.visuals_mut().widgets.inactive.bg_stroke = egui::Stroke::NONE;
+                ui.visuals_mut().widgets.hovered.bg_fill = Color32::from_rgb(0x1A, 0x1A, 0x1A);
+                ui.visuals_mut().widgets.hovered.bg_stroke = egui::Stroke::NONE;
+                ui.visuals_mut().widgets.active.bg_fill = Color32::from_rgb(0x22, 0x22, 0x22);
+                ui.visuals_mut().widgets.active.bg_stroke = egui::Stroke::NONE;
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    for (value, label) in items {
+                        let on = current == value;
+                        let text = egui::RichText::new(label).size(12.0).color(if on {
+                            Color32::BLACK
+                        } else {
+                            theme::MUTED
+                        });
+                        let mut button = egui::Button::new(text)
+                            .corner_radius(CornerRadius::same(7))
+                            .min_size(Vec2::new(0.0, 22.0));
+                        if on {
+                            button = button.fill(Color32::WHITE);
+                        }
+                        if ui.add(button).clicked() {
+                            *current = *value;
+                        }
+                    }
+                });
+            });
+        });
+}
+
+fn field(ui: &mut egui::Ui, label: &str, value: &str, mono: bool) {
+    ui.label(egui::RichText::new(label).size(12.0).color(theme::MUTED));
+    if mono {
+        ui.monospace(egui::RichText::new(value).size(12.0).color(theme::TEXT));
+    } else {
+        ui.label(egui::RichText::new(value).size(12.5).color(theme::TEXT));
+    }
+    ui.end_row();
+}
+
 fn battery_bar(ui: &mut egui::Ui, id: egui::Id, frac: f32, color: Color32) {
-    let w = ui.available_width().clamp(120.0, 360.0);
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 10.0), egui::Sense::hover());
+    let w = ui.available_width().max(120.0);
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 8.0), egui::Sense::hover());
     let animated = ui
         .ctx()
         .animate_value_with_time(id, frac.clamp(0.0, 1.0), 0.8);
     let painter = ui.painter();
-    painter.rect_filled(rect, CornerRadius::same(5), theme::SURFACE2);
+    painter.rect_filled(rect, CornerRadius::same(4), theme::SURFACE2);
     let mut fill = rect;
     fill.set_width(rect.width() * animated);
     if fill.width() > 4.0 {
-        painter.rect_filled(fill, CornerRadius::same(5), color);
+        painter.rect_filled(fill, CornerRadius::same(4), color);
     }
 }
 
 fn device_card(ui: &mut egui::Ui, d: &DeviceView, selected: bool) -> egui::Response {
     let id = egui::Id::unique(("devcard", &d.key.path, d.key.index));
-    let desired = Vec2::new(ui.available_width(), 54.0);
+    let desired = Vec2::new(ui.available_width(), 56.0);
     let (rect, resp) = ui.allocate_exact_size(desired, egui::Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &d.name));
     let target = if selected {
         1.0
     } else if resp.hovered() {
-        0.55
+        0.45
     } else {
         0.0
     };
     let t = ui.ctx().animate_value_with_time(id, target, 0.15);
-    let bg = theme::lerp_color(theme::BG, theme::SURFACE2, t);
+    let bg = theme::lerp_color(theme::SIDEBAR, theme::SURFACE2, t);
     let painter = ui.painter();
     painter.rect_filled(rect, CornerRadius::same(10), bg);
     if selected {
+        painter.rect_stroke(
+            rect,
+            CornerRadius::same(10),
+            egui::Stroke::new(1.0, egui::Color32::from_rgb(0x24, 0x24, 0x24)),
+            egui::StrokeKind::Inside,
+        );
         let bar = egui::Rect::from_min_size(
             rect.min + Vec2::new(0.0, 9.0),
             Vec2::new(3.0, rect.height() - 18.0),
         );
         painter.rect_filled(bar, CornerRadius::same(2), theme::ACCENT);
     }
+    let inner = rect.shrink2(Vec2::new(12.0, 8.0));
     painter.text(
-        rect.left_top() + Vec2::new(12.0, 9.0),
+        inner.left_top(),
         Align2::LEFT_TOP,
-        truncar(&d.name, 32),
-        FontId::proportional(12.5),
+        truncar(&d.name, 36),
+        FontId::proportional(13.0),
         if selected {
             theme::TEXT
         } else {
-            Color32::from_rgb(0xD0, 0xD0, 0xD0)
+            Color32::from_rgb(0xE0, 0xE0, 0xE0)
         },
     );
-    let mut meta = d.kind.label().to_string();
+    let meta_y = inner.top() + 22.0;
+    let mut job = egui::text::LayoutJob::default();
+    let font = FontId::proportional(11.0);
+    job.append(
+        d.kind.label(),
+        0.0,
+        egui::TextFormat {
+            font_id: font.clone(),
+            color: theme::MUTED,
+            ..Default::default()
+        },
+    );
     if let Some(b) = &d.battery {
-        meta.push_str("  ·  ");
-        if let Some(p) = b.percent {
-            meta.push_str(&format!("{p}%"));
-        } else if let Some(mv) = b.millivolts {
-            meta.push_str(&format!("{mv} mV"));
+        let value = b
+            .percent
+            .map(|p| format!("{p}%"))
+            .or_else(|| b.millivolts.map(|mv| format!("{mv} mV")));
+        if let Some(value) = value {
+            job.append(
+                &format!("   {value}"),
+                0.0,
+                egui::TextFormat {
+                    font_id: font,
+                    color: theme::TEXT,
+                    ..Default::default()
+                },
+            );
         }
     }
-    painter.text(
-        rect.left_top() + Vec2::new(12.0, 30.0),
-        Align2::LEFT_TOP,
-        meta,
-        FontId::proportional(11.0),
-        theme::MUTED,
-    );
-    let dot = egui::Pos2::new(rect.right() - 14.0, rect.center().y);
-    painter.circle_filled(
-        dot,
-        3.0,
-        if d.battery.is_some() {
-            theme::OK.gamma_multiply(0.9)
-        } else {
-            theme::MUTED.gamma_multiply(0.5)
-        },
-    );
+    let galley = painter.layout_job(job);
+    painter.galley(egui::Pos2::new(inner.left(), meta_y), galley, theme::MUTED);
     resp
 }
 
@@ -303,42 +381,54 @@ impl HidraApp {
     }
 
     fn render_top(&mut self, ui: &mut egui::Ui, status: &str, scanning: bool) {
-        egui::Panel::top("topo").show(ui, |ui| {
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                ui.label(egui::RichText::new("●").color(theme::ACCENT).size(11.0));
-                ui.label(egui::RichText::new("Hidra").size(17.0).strong());
-                ui.add_space(6.0);
-                if ui.button("Atualizar").clicked() {
-                    let _ = self.worker_tx.send(Job {
-                        action: Action::Refresh,
-                        key: None,
-                        value: 0,
+        egui::Panel::top("topo")
+            .frame(
+                egui::Frame::new()
+                    .fill(theme::BG)
+                    .inner_margin(egui::Margin::symmetric(16, 10)),
+            )
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    ui.label(egui::RichText::new("Hid").size(17.0).color(theme::TEXT));
+                    ui.label(egui::RichText::new("ra").size(17.0).color(theme::ACCENT));
+                    ui.spacing_mut().item_spacing.x = 10.0;
+                    ui.add_space(4.0);
+                    if ui.button("Atualizar").clicked() {
+                        let _ = self.worker_tx.send(Job {
+                            action: Action::Refresh,
+                            key: None,
+                            value: 0,
+                        });
+                    }
+                    if scanning {
+                        ui.spinner();
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        muted(ui, status);
                     });
-                }
-                if scanning {
-                    ui.spinner();
-                }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    muted(ui, status);
                 });
+                ui.add_space(2.0);
+                ui.separator();
             });
-            ui.add_space(4.0);
-        });
     }
 
     fn render_sidebar(&mut self, ui: &mut egui::Ui, devices: &[DeviceView]) {
         egui::Panel::left("dispositivos")
-            .resizable(true)
-            .default_size(270.0)
+            .exact_size(292.0)
+            .resizable(false)
+            .frame(
+                egui::Frame::new()
+                    .fill(theme::SIDEBAR)
+                    .inner_margin(egui::Margin::symmetric(12, 16)),
+            )
             .show(ui, |ui| {
-                ui.add_space(8.0);
                 ui.label(
                     egui::RichText::new("DISPOSITIVOS")
-                        .size(10.0)
+                        .size(10.5)
                         .color(theme::MUTED),
                 );
-                ui.add_space(4.0);
+                ui.add_space(8.0);
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     for d in devices {
                         let selected = self.selected.as_ref() == Some(&d.key);
@@ -349,32 +439,71 @@ impl HidraApp {
                             self.config.save();
                             self.load_drafts(d);
                         }
-                        ui.add_space(4.0);
+                        ui.add_space(2.0);
                     }
                 });
             });
     }
 
-    fn render_status(&mut self, ui: &mut egui::Ui, d: &DeviceView) {
-        theme::card().show(ui, |ui| {
-            device_art::draw(ui, d.kind, 128.0);
-            ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(&d.name).size(16.0).strong());
-                chip(ui, d.kind.label());
-                chip(ui, &format!("HID++ {}", d.protocol));
-                if let Some(fw) = &d.firmware {
-                    chip(ui, &format!("fw {fw}"));
-                }
+    fn render_header(&mut self, ui: &mut egui::Ui, d: &DeviceView) {
+        ui.horizontal(|ui| {
+            ui.allocate_ui_with_layout(
+                Vec2::new((ui.available_width() - 170.0).max(220.0), 96.0),
+                egui::Layout::top_down(egui::Align::LEFT),
+                |ui| {
+                    ui.label(egui::RichText::new(&d.name).size(18.0).color(theme::TEXT));
+                    ui.add_space(6.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                        chip(ui, d.kind.label());
+                        chip(ui, &format!("HID++ {}", d.protocol));
+                        if let Some(fw) = &d.firmware {
+                            chip(ui, &format!("fw {fw}"));
+                        }
+                        chip(
+                            ui,
+                            &format!("{}:{}", d.key.path.trim_start_matches("/dev/"), d.key.index),
+                        );
+                    });
+                },
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::TOP), |ui| {
+                ui.allocate_ui_with_layout(
+                    Vec2::new(170.0, 96.0),
+                    egui::Layout::top_down(egui::Align::Center),
+                    |ui| {
+                        device_art::draw(ui, d.kind, 96.0);
+                    },
+                );
             });
-            ui.add_space(4.0);
+        });
+    }
+
+    fn render_status(&mut self, ui: &mut egui::Ui, d: &DeviceView) {
+        card(ui, |ui| {
+            card_title(ui, "BATERIA");
             match &d.battery {
                 Some(b) => {
                     ui.horizontal(|ui| {
-                        if let Some(p) = b.percent {
-                            ui.label(egui::RichText::new(format!("{p}%")).size(28.0).strong());
-                        } else if let Some(mv) = b.millivolts {
-                            ui.label(egui::RichText::new(format!("{mv} mV")).size(28.0).strong());
-                        }
+                        ui.spacing_mut().item_spacing.x = 18.0;
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 2.0;
+                            if let Some(p) = b.percent {
+                                ui.label(
+                                    egui::RichText::new(p.to_string())
+                                        .size(36.0)
+                                        .color(theme::TEXT),
+                                );
+                                ui.label(egui::RichText::new("%").size(15.0).color(theme::MUTED));
+                            } else if let Some(mv) = b.millivolts {
+                                ui.label(
+                                    egui::RichText::new(mv.to_string())
+                                        .size(36.0)
+                                        .color(theme::TEXT),
+                                );
+                                ui.label(egui::RichText::new("mV").size(15.0).color(theme::MUTED));
+                            }
+                        });
                         ui.vertical(|ui| {
                             let frac = b
                                 .percent
@@ -387,6 +516,7 @@ impl HidraApp {
                                 frac,
                                 theme::battery_color(b.percent),
                             );
+                            ui.add_space(4.0);
                             if !b.status.is_empty() {
                                 muted(ui, &b.status);
                             }
@@ -396,42 +526,50 @@ impl HidraApp {
                 None => muted(ui, "sem leitura de bateria"),
             }
         });
-        ui.add_space(10.0);
-        theme::card().show(ui, |ui| {
+        ui.add_space(12.0);
+        card(ui, |ui| {
+            card_title(ui, "DISPOSITIVO");
             egui::Grid::new("status_grid")
                 .num_columns(2)
-                .spacing([14.0, 7.0])
+                .spacing([16.0, 8.0])
                 .show(ui, |ui| {
-                    ui.label(egui::RichText::new("Nó").color(theme::MUTED));
-                    ui.monospace(format!("{} índice {}", d.key.path, d.key.index));
-                    ui.end_row();
+                    field(
+                        ui,
+                        "Nó",
+                        &format!("{} índice {}", d.key.path, d.key.index),
+                        true,
+                    );
                     if let Some(buttons) = d.buttons {
-                        ui.label(egui::RichText::new("Controles").color(theme::MUTED));
-                        ui.label(format!("{buttons}"));
-                        ui.end_row();
+                        field(ui, "Controles", &buttons.to_string(), false);
                     }
                     if let Some(dpi) = &d.dpi {
-                        ui.label(egui::RichText::new("Sensor").color(theme::MUTED));
-                        ui.label(format!(
-                            "{} sensor(es) · faixa {}–{} · passo {}",
-                            dpi.sensors, dpi.min, dpi.max, dpi.step
-                        ));
-                        ui.end_row();
+                        field(
+                            ui,
+                            "Sensor",
+                            &format!(
+                                "{} sensor(es) · faixa {}–{} · passo {}",
+                                dpi.sensors, dpi.min, dpi.max, dpi.step
+                            ),
+                            false,
+                        );
                     }
                 });
-        });
-        ui.add_space(10.0);
-        theme::card().show(ui, |ui| {
-            egui::CollapsingHeader::new(
-                egui::RichText::new(format!("Features ({})", d.features.len())).color(theme::MUTED),
-            )
-            .show(ui, |ui| {
-                for (id, name) in &d.features {
-                    ui.monospace(
-                        egui::RichText::new(format!("{name}  0x{id:04X}")).color(theme::MUTED),
-                    );
-                }
-            });
+            if !d.features.is_empty() {
+                ui.add_space(6.0);
+                ui.separator();
+                egui::CollapsingHeader::new(
+                    egui::RichText::new(format!("Features ({})", d.features.len()))
+                        .size(11.5)
+                        .color(theme::MUTED),
+                )
+                .show(ui, |ui| {
+                    for (id, name) in &d.features {
+                        ui.monospace(
+                            egui::RichText::new(format!("{name}  0x{id:04X}")).color(theme::MUTED),
+                        );
+                    }
+                });
+            }
         });
     }
 
@@ -440,9 +578,9 @@ impl HidraApp {
             muted(ui, "Este dispositivo não expõe DPI ajustável.");
             return;
         };
-        theme::card().show(ui, |ui| {
-            ui.label(egui::RichText::new("DPI").size(10.5).color(theme::MUTED));
-            let mut resumo = format!("{} sensor(es) · atual {}", dpi.sensors, dpi.current);
+        card(ui, |ui| {
+            card_title(ui, "DPI");
+            let mut resumo = format!("{} sensor(es)", dpi.sensors);
             if dpi.default > 0 {
                 resumo.push_str(&format!(" · padrão {}", dpi.default));
             }
@@ -452,9 +590,30 @@ impl HidraApp {
             if dpi.step > 0 {
                 resumo.push_str(&format!(" · passo {}", dpi.step));
             }
-            muted(ui, resumo);
-            ui.add_space(4.0);
-            if !dpi.supported.is_empty() {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                ui.label(
+                    egui::RichText::new(self.dpi_draft.to_string())
+                        .size(20.0)
+                        .color(theme::TEXT),
+                );
+                ui.label(egui::RichText::new("DPI").size(12.0).color(theme::MUTED));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    muted(ui, &resumo);
+                });
+            });
+            ui.add_space(6.0);
+            if dpi.max > dpi.min && dpi.step > 0 {
+                let min = dpi.min.max(100);
+                let max = dpi.max;
+                let step = dpi.step as f64;
+                ui.spacing_mut().slider_width = (ui.available_width() - 20.0).max(160.0);
+                ui.add(
+                    egui::Slider::new(&mut self.dpi_draft, min..=max)
+                        .step_by(step)
+                        .show_value(false),
+                );
+            } else if !dpi.supported.is_empty() {
                 egui::ComboBox::from_id_salt("dpi_combo")
                     .selected_text(format!("{} DPI", self.dpi_draft))
                     .show_ui(ui, |ui| {
@@ -462,57 +621,40 @@ impl HidraApp {
                             ui.selectable_value(&mut self.dpi_draft, *v, format!("{v} DPI"));
                         }
                     });
-            } else {
-                let min = dpi.min.max(100);
-                let max = dpi.max.max(12000);
-                let step = if dpi.step > 0 { dpi.step as f64 } else { 50.0 };
-                ui.add(
-                    egui::Slider::new(&mut self.dpi_draft, min..=max)
-                        .step_by(step)
-                        .suffix(" DPI"),
-                );
             }
-            ui.add_space(4.0);
+            ui.add_space(6.0);
             ui.horizontal(|ui| {
                 muted(
                     ui,
                     "O sensor aplica na hora; o perfil onboard pode sobrescrever.",
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("Aplicar DPI").clicked() {
+                    if ui.button("Aplicar").clicked() {
                         self.send(Action::SetDpi, &d.key, self.dpi_draft);
                         self.drafts_for = None;
                     }
                 });
             });
         });
-        ui.add_space(10.0);
-        theme::card().show(ui, |ui| {
-            ui.label(
-                egui::RichText::new("TAXA DE POLLING")
-                    .size(10.5)
-                    .color(theme::MUTED),
-            );
+        ui.add_space(12.0);
+        card(ui, |ui| {
+            card_title(ui, "TAXA DE POLLING");
             match &d.report_rate {
                 Some(rr) if !rr.supported_hz.is_empty() => {
-                    ui.horizontal(|ui| {
-                        for v in &rr.supported_hz {
-                            if ui
-                                .selectable_label(self.poll_draft == *v, format!("{v} Hz"))
-                                .clicked()
-                            {
-                                self.poll_draft = *v;
-                            }
-                        }
-                    });
-                    ui.add_space(4.0);
+                    let items: Vec<(u16, String)> = rr
+                        .supported_hz
+                        .iter()
+                        .map(|v| (*v, format!("{v}")))
+                        .collect();
+                    segmented(ui, &mut self.poll_draft, &items);
+                    ui.add_space(6.0);
                     ui.horizontal(|ui| {
                         muted(
                             ui,
                             "O firmware do G305 só aceita mudar pelo perfil onboard.",
                         );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.button("Aplicar polling").clicked() {
+                            if ui.button("Aplicar").clicked() {
                                 self.send(Action::SetReportRate, &d.key, self.poll_draft as u32);
                                 self.drafts_for = None;
                             }
@@ -545,8 +687,8 @@ impl HidraApp {
             self.loaded_record_name = Some(rec.name.clone());
         }
 
-        theme::card().show(ui, |ui| {
-            ui.label(egui::RichText::new("MACRO").size(10.5).color(theme::MUTED));
+        card(ui, |ui| {
+            card_title(ui, "MACRO");
             egui::ComboBox::from_id_salt("rec_dev")
                 .selected_text(
                     self.record_device
@@ -615,12 +757,8 @@ impl HidraApp {
         });
 
         ui.add_space(10.0);
-        theme::card().show(ui, |ui| {
-            ui.label(
-                egui::RichText::new("REMAPEAR BOTÃO")
-                    .size(10.5)
-                    .color(theme::MUTED),
-            );
+        card(ui, |ui| {
+            card_title(ui, "REMAPEAR BOTÃO");
             egui::ComboBox::from_id_salt("remap_dev")
                 .selected_text(
                     self.remap_device
@@ -718,13 +856,10 @@ impl HidraApp {
     }
 
     fn render_audio(&mut self, ui: &mut egui::Ui, d: &DeviceView) {
-        theme::card().show(ui, |ui| {
-            ui.label(
-                egui::RichText::new("SIDETONE")
-                    .size(10.5)
-                    .color(theme::MUTED),
-            );
+        card(ui, |ui| {
+            card_title(ui, "SIDETONE");
             if d.sidetone.is_some() {
+                ui.spacing_mut().slider_width = (ui.available_width() - 130.0).max(120.0);
                 let r = ui.add(egui::Slider::new(&mut self.side_draft, 0..=100).suffix("%"));
                 if r.drag_stopped() {
                     self.send(Action::SetSidetone, &d.key, self.side_draft as u32);
@@ -735,12 +870,9 @@ impl HidraApp {
             }
         });
         ui.add_space(10.0);
-        theme::card().show(ui, |ui| {
-            ui.label(
-                egui::RichText::new("SAÍDA DE ÁUDIO · PIPEWIRE")
-                    .size(10.5)
-                    .color(theme::MUTED),
-            );
+        card(ui, |ui| {
+            card_title(ui, "SAÍDA DE ÁUDIO · PIPEWIRE");
+            ui.spacing_mut().slider_width = (ui.available_width() - 170.0).max(120.0);
             let r = ui.add(
                 egui::Slider::new(&mut self.vol, 0..=100)
                     .suffix("%")
@@ -760,6 +892,7 @@ impl HidraApp {
                     .size(10.5)
                     .color(theme::MUTED),
             );
+            ui.spacing_mut().slider_width = (ui.available_width() - 170.0).max(120.0);
             let r = ui.add(
                 egui::Slider::new(&mut self.mic, 0..=100)
                     .suffix("%")
@@ -819,34 +952,43 @@ impl eframe::App for HidraApp {
         self.render_top(ui, &status, scanning);
         self.render_sidebar(ui, &devices);
 
-        egui::CentralPanel::default().show(ui, |ui| {
-            let Some(d) = selected_view else {
-                ui.centered_and_justified(|ui| {
-                    muted(
-                        ui,
-                        "Nenhum dispositivo HID++ encontrado. Conecte um periférico e clique em Atualizar.",
-                    );
-                });
-                return;
-            };
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                ui.selectable_value(&mut self.tab, Tab::Status, "Status");
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::new()
+                    .fill(theme::BG)
+                    .inner_margin(egui::Margin::symmetric(24, 18)),
+            )
+            .show(ui, |ui| {
+                let Some(d) = selected_view else {
+                    ui.centered_and_justified(|ui| {
+                        muted(
+                            ui,
+                            "Nenhum dispositivo HID++ encontrado. Conecte um periférico e clique em Atualizar.",
+                        );
+                    });
+                    return;
+                };
+                self.render_header(ui, &d);
+                ui.add_space(12.0);
+                let mut items = vec![(Tab::Status, "Status".to_string())];
                 if d.kind == DeviceKind::Mouse {
-                    ui.selectable_value(&mut self.tab, Tab::Mouse, "Mouse");
+                    items.push((Tab::Mouse, "Mouse".to_string()));
                 }
-                ui.selectable_value(&mut self.tab, Tab::Macros, "Botões e macros");
+                items.push((Tab::Macros, "Botões e macros".to_string()));
                 if d.kind == DeviceKind::Headset {
-                    ui.selectable_value(&mut self.tab, Tab::Audio, "Áudio");
+                    items.push((Tab::Audio, "Áudio".to_string()));
                 }
+                if !items.iter().any(|(t, _)| *t == self.tab) {
+                    self.tab = Tab::Status;
+                }
+                segmented(ui, &mut self.tab, &items);
+                ui.add_space(12.0);
+                egui::ScrollArea::vertical().show(ui, |ui| match self.tab {
+                    Tab::Status => self.render_status(ui, &d),
+                    Tab::Mouse => self.render_mouse(ui, &d),
+                    Tab::Macros => self.render_macros(ui),
+                    Tab::Audio => self.render_audio(ui, &d),
+                });
             });
-            ui.add_space(6.0);
-            egui::ScrollArea::vertical().show(ui, |ui| match self.tab {
-                Tab::Status => self.render_status(ui, &d),
-                Tab::Mouse => self.render_mouse(ui, &d),
-                Tab::Macros => self.render_macros(ui),
-                Tab::Audio => self.render_audio(ui, &d),
-            });
-        });
     }
 }

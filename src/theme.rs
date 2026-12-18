@@ -5,6 +5,7 @@ use std::sync::Arc;
 use eframe::egui;
 
 pub const BG: egui::Color32 = egui::Color32::BLACK;
+pub const SIDEBAR: egui::Color32 = egui::Color32::from_rgb(0x05, 0x05, 0x05);
 pub const SURFACE: egui::Color32 = egui::Color32::from_rgb(0x0C, 0x0C, 0x0C);
 pub const SURFACE2: egui::Color32 = egui::Color32::from_rgb(0x12, 0x12, 0x12);
 pub const BORDER: egui::Color32 = egui::Color32::from_rgb(0x1E, 0x1E, 0x1E);
@@ -123,7 +124,7 @@ pub fn card() -> egui::Frame {
         .fill(SURFACE)
         .stroke(egui::Stroke::new(1.0, BORDER))
         .corner_radius(egui::CornerRadius::same(12))
-        .inner_margin(egui::Margin::same(14))
+        .inner_margin(egui::Margin::symmetric(18, 16))
 }
 
 pub fn lerp_color(a: egui::Color32, b: egui::Color32, t: f32) -> egui::Color32 {
