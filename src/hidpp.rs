@@ -423,10 +423,13 @@ impl Session {
             && !p.is_empty()
         {
             let percent = p[0].min(100);
-            // p[1] = próximo nível, p[2] = código de status (0 = normal)
-            let status = match p.get(2) {
-                Some(0) | None => String::new(),
-                Some(c) => format!("status {c}"),
+            // p[1] = próximo nível; p[2] = estado (bits 0-2) + fonte externa (0x80)
+            let status = match p.get(2).map(|s| s & 0x07) {
+                Some(0) => "descarregando".to_string(),
+                Some(1) => "carregando".to_string(),
+                Some(2) => "carga completa".to_string(),
+                Some(3) => "erro de carga".to_string(),
+                _ => String::new(),
             };
             return Some(BatteryInfo {
                 percent: Some(percent),
@@ -449,8 +452,10 @@ impl Session {
         }
         if let Some(f) = self.feature(FID_ADC_MEASUREMENT) {
             // fn 0 = medição (valor big-endian + unidade); 0x01 = mV.
+            // request (400 ms, 3 tentativas): a medição pode demorar no link
+            // sem fio, e o request_probe de uma tentativa falhava intermitente.
             for cid in 0u8..=3 {
-                if let Ok(p) = self.hidpp.request_probe(f, 0x00, &[cid])
+                if let Ok(p) = self.hidpp.request(f, 0x00, &[cid])
                     && p.len() >= 2
                 {
                     let mv = u16::from_be_bytes([p[0], p[1]]);

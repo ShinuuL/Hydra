@@ -166,6 +166,24 @@ impl Worker {
         }
 
         let mut shared = self.shared.lock().unwrap();
+        // O ADC/sidetone do headset às vezes para de responder (link sem fio
+        // ocupado): mantém a última leitura boa em vez de apagar o dado.
+        for v in &mut views {
+            if let Some(antigo) = shared.devices.iter().find(|d| d.key == v.key) {
+                if v.battery.is_none() {
+                    v.battery = antigo.battery.clone();
+                }
+                if v.sidetone.is_none() {
+                    v.sidetone = antigo.sidetone;
+                }
+                if v.dpi.is_none() {
+                    v.dpi = antigo.dpi.clone();
+                }
+                if v.report_rate.is_none() {
+                    v.report_rate = antigo.report_rate.clone();
+                }
+            }
+        }
         shared.devices = views;
         shared.scanning = false;
         shared.status = match shared.devices.len() {
@@ -183,7 +201,10 @@ impl Worker {
         let mut shared = self.shared.lock().unwrap();
         for (key, battery) in updates {
             if let Some(d) = shared.devices.iter_mut().find(|d| d.key == key) {
-                d.battery = battery;
+                // leitura falha não apaga a última boa
+                if battery.is_some() {
+                    d.battery = battery;
+                }
             }
         }
     }
