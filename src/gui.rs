@@ -386,6 +386,15 @@ fn fader(ui: &mut egui::Ui, value: &mut u8, texto: &str) -> egui::Response {
     resp
 }
 
+// Ilustração do dispositivo: render oficial quando existe, senão o vetor.
+fn render_art(ui: &mut egui::Ui, kind: DeviceKind, altura: f32) {
+    if let Some(src) = device_art::imagem(kind) {
+        ui.add(egui::Image::new(src).max_height(altura));
+    } else {
+        device_art::draw(ui, kind, altura);
+    }
+}
+
 fn bateria_frac(b: &crate::hidpp::BatteryInfo) -> f32 {
     b.percent
         .map(|p| p as f32 / 100.0)
@@ -401,7 +410,7 @@ fn device_tile(ui: &mut egui::Ui, d: &DeviceView) -> egui::Response {
     let hover = ui
         .ctx()
         .animate_value_with_time(id, if resp.hovered() { 1.0 } else { 0.0 }, 0.15);
-    let painter = ui.painter();
+    let painter = ui.painter().clone();
     painter.rect_filled(
         rect,
         CornerRadius::same(12),
@@ -438,7 +447,7 @@ fn device_tile(ui: &mut egui::Ui, d: &DeviceView) -> egui::Response {
     x += 56.0;
     if let Some(b) = &d.battery {
         icons::bateria(
-            painter,
+            &painter,
             Rect::from_min_size(Pos2::new(x, y + 1.5), Vec2::new(18.0, 10.0)),
             theme::MUTED,
             bateria_frac(b),
@@ -464,8 +473,15 @@ fn device_tile(ui: &mut egui::Ui, d: &DeviceView) -> egui::Response {
         Pos2::new(rect.left(), rect.top() + 52.0),
         Pos2::new(rect.right(), rect.bottom() - 30.0),
     );
-    let t = ui.input(|i| i.time) as f32;
-    device_art::draw_in(painter, arte, d.kind, t);
+    let mut arte_ui = ui.new_child(egui::UiBuilder::new().max_rect(arte).layout(
+        egui::Layout::centered_and_justified(egui::Direction::TopDown),
+    ));
+    if let Some(src) = device_art::imagem(d.kind) {
+        arte_ui.add(egui::Image::new(src).max_height(arte.height() - 8.0));
+    } else {
+        let t = ui.input(|i| i.time) as f32;
+        device_art::draw_in(arte_ui.painter(), arte, d.kind, t);
+    }
 
     // seta de abrir (o card inteiro é clicável)
     let abrir = Rect::from_min_size(
@@ -478,7 +494,7 @@ fn device_tile(ui: &mut egui::Ui, d: &DeviceView) -> egui::Response {
         egui::Stroke::new(1.0, theme::BORDER),
         egui::StrokeKind::Inside,
     );
-    icons::seta(painter, abrir, theme::MUTED);
+    icons::seta(&painter, abrir, theme::MUTED);
 
     resp
 }
@@ -623,7 +639,7 @@ impl HidraApp {
         }
         let cor = if ativo { Color32::WHITE } else { theme::MUTED };
         icone(
-            painter,
+            &painter,
             Rect::from_center_size(rect.center(), Vec2::splat(18.0)),
             cor,
         );
@@ -732,7 +748,7 @@ impl HidraApp {
                     Vec2::new(170.0, 104.0),
                     egui::Layout::top_down(egui::Align::Center),
                     |ui| {
-                        device_art::draw(ui, d.kind, 104.0);
+                        render_art(ui, d.kind, 104.0);
                     },
                 );
             });

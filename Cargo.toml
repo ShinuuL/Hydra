@@ -6,7 +6,9 @@ edition = "2024"
 [dependencies]
 eframe = "0.38.1"
 egui = "0.38.1"
+egui_extras = { version = "0.38.1", features = ["image"] }
 evdev = "0.13.2"
+image = { version = "0.25", default-features = false, features = ["png"] }
 libc = "0.2.191"
 serde = { version = "1.0.230", features = ["derive"] }
 toml = "1.2.3"

@@ -13,6 +13,16 @@ const LINHA: Color32 = Color32::from_rgb(0x4A, 0x4A, 0x4A);
 const LINHA_FRACA: Color32 = Color32::from_rgb(0x30, 0x30, 0x30);
 const RECESSO: Color32 = Color32::from_rgb(0x08, 0x08, 0x08);
 
+// Render oficial do produto (do site da Logitech) quando existe; o desenho
+// vetorial fica para os modelos sem imagem.
+pub fn imagem(kind: DeviceKind) -> Option<egui::ImageSource<'static>> {
+    match kind {
+        DeviceKind::Mouse => Some(egui::include_image!("../assets/g305.png")),
+        DeviceKind::Headset => Some(egui::include_image!("../assets/g535.png")),
+        _ => None,
+    }
+}
+
 pub fn draw(ui: &mut egui::Ui, kind: DeviceKind, height: f32) {
     let width = ui.available_width();
     let (resp, painter) = ui.allocate_painter(Vec2::new(width, height), egui::Sense::hover());

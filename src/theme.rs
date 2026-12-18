@@ -33,6 +33,7 @@ fn widget(
 }
 
 pub fn apply(ctx: &egui::Context) {
+    egui_extras::install_image_loaders(ctx);
     let mut v = egui::Visuals::dark();
     v.panel_fill = BG;
     v.window_fill = SURFACE;
