@@ -24,8 +24,9 @@ Referência: `CraftAnything/.argus/mockups/hidra-janela-principal.html`
       de 56px com o ícone ativo em quadrado azul.
 - [ ] Contraste do texto apagado (`#9A9A9A`) sobre preto (~7,5:1) e sobre
       `#0C0C0C` (~6,9:1); botão primário branco sobre `#0066CC` (~5,6:1).
-- [ ] Janela redimensionada (estreita e larga) sem sobreposição/truncamento
-      feio.
+- [x] Janela redimensionada: validado em 760px (grade com 2 cards cabe; o
+      cabeçalho do detalhe esconde a arte abaixo de 400px de área central).
+      Falta conferir a largura grande de novo (a captura pegou outra janela).
 
 Como capturar a janela para comparar:
 

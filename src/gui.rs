@@ -761,9 +761,16 @@ impl HidraApp {
     }
 
     fn render_header(&mut self, ui: &mut egui::Ui, d: &DeviceView) {
+        // em janela estreita a arte sai e o texto usa a largura toda
+        let com_arte = ui.available_width() >= 400.0;
         ui.horizontal(|ui| {
+            let largura = if com_arte {
+                (ui.available_width() - 170.0).max(220.0)
+            } else {
+                ui.available_width()
+            };
             ui.allocate_ui_with_layout(
-                Vec2::new((ui.available_width() - 170.0).max(220.0), 104.0),
+                Vec2::new(largura, 104.0),
                 egui::Layout::top_down(egui::Align::LEFT),
                 |ui| {
                     ui.label(
@@ -787,15 +794,17 @@ impl HidraApp {
                     });
                 },
             );
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::TOP), |ui| {
-                ui.allocate_ui_with_layout(
-                    Vec2::new(170.0, 104.0),
-                    egui::Layout::top_down(egui::Align::Center),
-                    |ui| {
-                        render_art(ui, d.kind, 104.0);
-                    },
-                );
-            });
+            if com_arte {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::TOP), |ui| {
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(170.0, 104.0),
+                        egui::Layout::top_down(egui::Align::Center),
+                        |ui| {
+                            render_art(ui, d.kind, 104.0);
+                        },
+                    );
+                });
+            }
         });
     }
 
