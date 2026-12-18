@@ -36,4 +36,10 @@ Arquivos: `src/hidpp.rs`, `src/worker.rs`, `src/macros.rs`, `src/audio.rs`,
 ## audio.rs e config.rs
 
 - `wpctl` para volume/mudo do sink e da fonte padrão do PipeWire.
-- Config em `~/.config/hidra/config.toml` (macros, regras de remap, último device).
+- Equalizador: `escrever_eq` gera `~/.config/pipewire/pipewire.conf.d/50-hidra-eq.conf`
+  com um `libpipewire-module-filter-chain` (high-pass + 10 `bq_peaking` em
+  `EQ_FREQS`), sink virtual `hidra-eq.sink` e `node.target` na saída real;
+  `reiniciar_audio` dá `systemctl --user restart pipewire pipewire-pulse wireplumber`
+  e o padrão é trocado/restaurado por `pactl`. O teste `eq_gera_filter_chain_valido`
+  confere o arquivo gerado.
+- Config em `~/.config/hidra/config.toml` (macros, regras de remap, último device, EQ).

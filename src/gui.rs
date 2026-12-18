@@ -47,6 +47,7 @@ pub struct HidraApp {
     mic: u8,
     mic_muted: bool,
     last_audio_edit: Instant,
+    eq_msg: Option<String>,
     macro_name: String,
     loaded_record_name: Option<String>,
     record_device: Option<usize>,
@@ -365,6 +366,43 @@ fn device_card(ui: &mut egui::Ui, d: &DeviceView, selected: bool) -> egui::Respo
     resp
 }
 
+// Curvas prontas do equalizador (ganho em dB por banda).
+const EQ_PRESETS: [(&str, [f32; 10]); 4] = [
+    ("Plano", [0.0; 10]),
+    (
+        "Graves",
+        [5.0, 4.0, 3.0, 1.0, 0.0, 0.0, -0.5, -1.0, -1.5, -2.0],
+    ),
+    ("Voz", [-3.0, -2.0, -1.0, 0.0, 1.0, 2.0, 3.0, 3.0, 1.5, 0.0]),
+    (
+        "Agudos",
+        [-1.0, -1.0, 0.0, 0.0, 1.0, 2.0, 3.0, 4.0, 4.5, 5.0],
+    ),
+];
+
+fn freq_label(i: usize) -> String {
+    let f = audio::EQ_FREQS[i];
+    if f >= 1000.0 {
+        format!("{:.0}k", f / 1000.0)
+    } else {
+        format!("{f:.0}")
+    }
+}
+
+// Depois de reiniciar o áudio o pipewire-pulse demora um instante para subir.
+fn definir_sink_padrao_com_retry(nome: &str) {
+    if nome.is_empty() {
+        return;
+    }
+    for _ in 0..8 {
+        audio::definir_sink_padrao(nome);
+        if audio::sink_padrao().as_deref() == Some(nome) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+}
+
 // Slider com marcas de escala embaixo, no estilo dos faders do painel de áudio.
 fn fader(ui: &mut egui::Ui, value: &mut u8, texto: &str) -> egui::Response {
     ui.spacing_mut().slider_width = (ui.available_width() - 170.0).max(120.0);
@@ -508,7 +546,12 @@ impl HidraApp {
         macro_tx: Sender<MacroCmd>,
     ) -> Self {
         theme::apply(&cc.egui_ctx);
-        let config = Config::load();
+        let mut config = Config::load();
+        // o estado do sistema manda: filter-chain existente = EQ ligado
+        config.eq.ativo = audio::eq_conf_existe();
+        if config.eq.bandas.len() != audio::EQ_FREQS.len() {
+            config.eq.bandas = vec![0.0; audio::EQ_FREQS.len()];
+        }
         let _ = macro_tx.send(MacroCmd::ListDevices);
         Self {
             shared,
@@ -528,6 +571,7 @@ impl HidraApp {
             mic: 0,
             mic_muted: false,
             last_audio_edit: Instant::now() - Duration::from_secs(10),
+            eq_msg: None,
             macro_name: String::new(),
             loaded_record_name: None,
             record_device: None,
@@ -639,7 +683,7 @@ impl HidraApp {
         }
         let cor = if ativo { Color32::WHITE } else { theme::MUTED };
         icone(
-            &painter,
+            painter,
             Rect::from_center_size(rect.center(), Vec2::splat(18.0)),
             cor,
         );
@@ -1182,6 +1226,101 @@ impl HidraApp {
                 self.last_audio_edit = Instant::now();
             }
         });
+        ui.add_space(10.0);
+        card(ui, |ui| {
+            card_title(ui, "EQUALIZADOR DA SAÍDA");
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut self.config.eq.ativo, "Ativo");
+                ui.add_space(10.0);
+                for (nome, valores) in EQ_PRESETS {
+                    if ui.small_button(nome).clicked() {
+                        self.config.eq.bandas = valores.to_vec();
+                    }
+                }
+            });
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
+                ui.spacing_mut().slider_width = 82.0;
+                for (i, banda) in self.config.eq.bandas.iter_mut().enumerate() {
+                    ui.vertical(|ui| {
+                        let r = ui.add(
+                            egui::Slider::new(banda, -12.0..=12.0)
+                                .vertical()
+                                .show_value(false),
+                        );
+                        r.on_hover_text(format!("{:.0} dB", *banda));
+                        ui.label(
+                            egui::RichText::new(freq_label(i))
+                                .size(10.0)
+                                .color(theme::MUTED),
+                        );
+                    });
+                }
+            });
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().slider_width = (ui.available_width() - 260.0).max(160.0);
+                ui.add(
+                    egui::Slider::new(&mut self.config.eq.high_pass, 0.0..=400.0)
+                        .suffix(" Hz")
+                        .text("high-pass"),
+                );
+                if self.config.eq.high_pass <= 0.0 {
+                    muted(ui, "desligado");
+                }
+            });
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                muted(
+                    ui,
+                    "Aplicar grava a configuração do PipeWire e reinicia o áudio por ~1 s.",
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if primary_button(ui, "Aplicar no sistema").clicked() {
+                        self.aplicar_eq();
+                    }
+                });
+            });
+            if let Some(msg) = &self.eq_msg {
+                ui.add_space(4.0);
+                muted(ui, msg);
+            }
+        });
+    }
+
+    fn aplicar_eq(&mut self) {
+        let resultado = if self.config.eq.ativo {
+            // ao religar, o alvo é a saída real, nunca o próprio EQ
+            let atual = audio::sink_padrao().unwrap_or_default();
+            let alvo = if atual == audio::EQ_SINK {
+                self.config.eq.saida_anterior.clone().unwrap_or_default()
+            } else {
+                self.config.eq.saida_anterior = Some(atual.clone());
+                atual
+            };
+            audio::escrever_eq(&self.config.eq.bandas, self.config.eq.high_pass, &alvo)
+        } else {
+            audio::remover_eq()
+        };
+        match resultado {
+            Ok(()) => {
+                self.config.save();
+                let reiniciou = audio::reiniciar_audio();
+                if self.config.eq.ativo {
+                    definir_sink_padrao_com_retry(audio::EQ_SINK);
+                } else if let Some(anterior) = self.config.eq.saida_anterior.take() {
+                    definir_sink_padrao_com_retry(&anterior);
+                    self.config.save();
+                }
+                self.eq_msg = Some(if reiniciou {
+                    "Equalizador aplicado; o áudio reiniciou.".to_string()
+                } else {
+                    "Configuração gravada, mas não consegui reiniciar o áudio.".to_string()
+                });
+            }
+            Err(e) => self.eq_msg = Some(format!("Falha ao gravar a configuração: {e}")),
+        }
     }
 }
 
@@ -1257,9 +1396,8 @@ impl eframe::App for HidraApp {
                     items.push((Tab::Mouse, "Mouse".to_string()));
                 }
                 items.push((Tab::Macros, "Botões e macros".to_string()));
-                if d.kind == DeviceKind::Headset {
-                    items.push((Tab::Audio, "Áudio".to_string()));
-                }
+                // o áudio é do sistema (volume, EQ), não só do headset
+                items.push((Tab::Audio, "Áudio".to_string()));
                 if !items.iter().any(|(t, _)| *t == self.tab) {
                     self.tab = Tab::Status;
                 }

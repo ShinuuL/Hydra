@@ -8,5 +8,8 @@
 - [ ] Ícone e empacotamento (.desktop / AppImage)
 - [ ] Testar remapeamento com o mouse real em jogo
 - [ ] Equalizador/mic do headset (0x8300 só tem sidetone exposto)
+- [x] Equalizador do sistema na aba Áudio (filter-chain gerado em pipewire.conf.d, validado numa instância isolada)
+- [ ] Conferir o EQ de ouvido: aplicar no sistema (reinicia o áudio ~1 s) e ajustar as bandas
+- [ ] EQ na entrada (microfone) além da saída
 - [ ] Opção para desligar animações
 - [ ] GUI conferida visualmente pelo usuário (só houve smoke test sem crash)
