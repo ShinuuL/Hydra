@@ -65,7 +65,7 @@ pub fn apply(ctx: &egui::Context) {
             ),
             (
                 egui::TextStyle::Body,
-                egui::FontId::new(13.5, egui::FontFamily::Proportional),
+                egui::FontId::new(13.0, egui::FontFamily::Proportional),
             ),
             (
                 egui::TextStyle::Button,
@@ -85,36 +85,87 @@ pub fn apply(ctx: &egui::Context) {
     load_fonts(ctx);
 }
 
+// Família em negrito de verdade (o egui não tem noção de peso; registramos o
+// arquivo Bold como uma família separada e usamos .family() onde precisa).
+pub fn familia_forte() -> egui::FontFamily {
+    egui::FontFamily::Name("forte".into())
+}
+
+pub fn familia_media() -> egui::FontFamily {
+    egui::FontFamily::Name("media".into())
+}
+
 // Usa as fontes do sistema quando existem; sem elas vale o padrão do egui.
 fn load_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
-    for path in [
-        "/usr/share/fonts/noto/NotoSans-Regular.ttf",
-        "/usr/share/fonts/cantarell/Cantarell-VF.otf",
-    ] {
-        if let Ok(bytes) = std::fs::read(path) {
-            fonts.font_data.insert(
-                "hidra-ui".into(),
-                Arc::new(egui::FontData::from_owned(bytes)),
-            );
-            fonts
-                .families
-                .entry(egui::FontFamily::Proportional)
-                .or_default()
-                .insert(0, "hidra-ui".into());
-            break;
+
+    let mut carregar = |nome: &str, caminhos: &[&str]| -> bool {
+        for path in caminhos {
+            if let Ok(bytes) = std::fs::read(path) {
+                fonts
+                    .font_data
+                    .insert(nome.into(), Arc::new(egui::FontData::from_owned(bytes)));
+                return true;
+            }
         }
+        false
+    };
+
+    let regular = carregar(
+        "hidra-ui",
+        &[
+            "/usr/share/fonts/noto/NotoSans-Regular.ttf",
+            "/usr/share/fonts/cantarell/Cantarell-VF.otf",
+        ],
+    );
+    let media = carregar(
+        "hidra-ui-media",
+        &["/usr/share/fonts/noto/NotoSans-Medium.ttf"],
+    );
+    let forte = carregar(
+        "hidra-ui-forte",
+        &["/usr/share/fonts/noto/NotoSans-Bold.ttf"],
+    );
+    let mono = carregar(
+        "hidra-mono",
+        &["/usr/share/fonts/noto/NotoSansMono-Regular.ttf"],
+    );
+    let mono_forte = carregar(
+        "hidra-mono-forte",
+        &["/usr/share/fonts/noto/NotoSansMono-Bold.ttf"],
+    );
+
+    if regular {
+        fonts
+            .families
+            .entry(egui::FontFamily::Proportional)
+            .or_default()
+            .insert(0, "hidra-ui".into());
     }
-    if let Ok(bytes) = std::fs::read("/usr/share/fonts/noto/NotoSansMono-Regular.ttf") {
-        fonts.font_data.insert(
-            "hidra-mono".into(),
-            Arc::new(egui::FontData::from_owned(bytes)),
+    if media {
+        fonts.families.insert(
+            familia_media(),
+            vec!["hidra-ui-media".into(), "hidra-ui".into()],
         );
+    }
+    if forte {
+        fonts.families.insert(
+            familia_forte(),
+            vec!["hidra-ui-forte".into(), "hidra-ui".into()],
+        );
+    }
+    if mono {
         fonts
             .families
             .entry(egui::FontFamily::Monospace)
             .or_default()
             .insert(0, "hidra-mono".into());
+    }
+    if mono_forte {
+        fonts.families.insert(
+            egui::FontFamily::Name("mono-forte".into()),
+            vec!["hidra-mono-forte".into(), "hidra-mono".into()],
+        );
     }
     ctx.set_fonts(fonts);
 }

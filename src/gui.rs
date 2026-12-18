@@ -170,7 +170,7 @@ fn chip(ui: &mut egui::Ui, text: &str) {
 fn muted(ui: &mut egui::Ui, text: impl Into<String>) {
     ui.label(
         egui::RichText::new(text.into())
-            .size(11.5)
+            .size(12.0)
             .color(theme::MUTED),
     );
 }
@@ -185,7 +185,12 @@ fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
 
 // Título de card do mockup: caixa alta pequena e apagada.
 fn card_title(ui: &mut egui::Ui, text: &str) {
-    ui.label(egui::RichText::new(text).size(11.0).color(theme::MUTED));
+    ui.label(
+        egui::RichText::new(text)
+            .size(11.0)
+            .family(theme::familia_media())
+            .color(theme::MUTED),
+    );
     ui.add_space(8.0);
 }
 
@@ -208,11 +213,14 @@ fn segmented<T: Copy + PartialEq>(ui: &mut egui::Ui, current: &mut T, items: &[(
                     ui.spacing_mut().item_spacing.x = 2.0;
                     for (value, label) in items {
                         let on = current == value;
-                        let text = egui::RichText::new(label).size(12.0).color(if on {
-                            Color32::BLACK
-                        } else {
-                            theme::MUTED
-                        });
+                        let text = egui::RichText::new(label)
+                            .size(12.0)
+                            .family(if on {
+                                theme::familia_media()
+                            } else {
+                                egui::FontFamily::Proportional
+                            })
+                            .color(if on { Color32::BLACK } else { theme::MUTED });
                         let mut button = egui::Button::new(text)
                             .corner_radius(CornerRadius::same(7))
                             .min_size(Vec2::new(0.0, 22.0));
@@ -228,12 +236,34 @@ fn segmented<T: Copy + PartialEq>(ui: &mut egui::Ui, current: &mut T, items: &[(
         });
 }
 
+// Ação principal do card: azul cheio do mockup (contraste 5,8:1 com o branco).
+fn primary_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
+    ui.add(
+        egui::Button::new(
+            egui::RichText::new(text)
+                .size(12.5)
+                .family(theme::familia_media())
+                .color(Color32::WHITE),
+        )
+        .fill(Color32::from_rgb(0x00, 0x66, 0xCC))
+        .corner_radius(CornerRadius::same(8)),
+    )
+}
+
+fn contar(n: usize, um: &str, muitos: &str) -> String {
+    if n == 1 {
+        format!("1 {um}")
+    } else {
+        format!("{n} {muitos}")
+    }
+}
+
 fn field(ui: &mut egui::Ui, label: &str, value: &str, mono: bool) {
     ui.label(egui::RichText::new(label).size(12.0).color(theme::MUTED));
     if mono {
         ui.monospace(egui::RichText::new(value).size(12.0).color(theme::TEXT));
     } else {
-        ui.label(egui::RichText::new(value).size(12.5).color(theme::TEXT));
+        ui.label(egui::RichText::new(value).size(13.0).color(theme::TEXT));
     }
     ui.end_row();
 }
@@ -287,7 +317,7 @@ fn device_card(ui: &mut egui::Ui, d: &DeviceView, selected: bool) -> egui::Respo
         inner.left_top(),
         Align2::LEFT_TOP,
         truncar(&d.name, 36),
-        FontId::proportional(13.0),
+        FontId::new(13.0, theme::familia_media()),
         if selected {
             theme::TEXT
         } else {
@@ -296,12 +326,11 @@ fn device_card(ui: &mut egui::Ui, d: &DeviceView, selected: bool) -> egui::Respo
     );
     let meta_y = inner.top() + 22.0;
     let mut job = egui::text::LayoutJob::default();
-    let font = FontId::proportional(11.0);
     job.append(
         d.kind.label(),
         0.0,
         egui::TextFormat {
-            font_id: font.clone(),
+            font_id: FontId::proportional(11.0),
             color: theme::MUTED,
             ..Default::default()
         },
@@ -316,7 +345,7 @@ fn device_card(ui: &mut egui::Ui, d: &DeviceView, selected: bool) -> egui::Respo
                 &format!("   {value}"),
                 0.0,
                 egui::TextFormat {
-                    font_id: font,
+                    font_id: FontId::new(11.0, theme::familia_forte()),
                     color: theme::TEXT,
                     ..Default::default()
                 },
@@ -390,8 +419,18 @@ impl HidraApp {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
-                    ui.label(egui::RichText::new("Hid").size(17.0).color(theme::TEXT));
-                    ui.label(egui::RichText::new("ra").size(17.0).color(theme::ACCENT));
+                    ui.label(
+                        egui::RichText::new("Hid")
+                            .size(17.0)
+                            .family(theme::familia_forte())
+                            .color(theme::TEXT),
+                    );
+                    ui.label(
+                        egui::RichText::new("ra")
+                            .size(17.0)
+                            .family(theme::familia_forte())
+                            .color(theme::ACCENT),
+                    );
                     ui.spacing_mut().item_spacing.x = 10.0;
                     ui.add_space(4.0);
                     if ui.button("Atualizar").clicked() {
@@ -425,7 +464,8 @@ impl HidraApp {
             .show(ui, |ui| {
                 ui.label(
                     egui::RichText::new("DISPOSITIVOS")
-                        .size(10.5)
+                        .size(11.0)
+                        .family(theme::familia_media())
                         .color(theme::MUTED),
                 );
                 ui.add_space(8.0);
@@ -448,10 +488,15 @@ impl HidraApp {
     fn render_header(&mut self, ui: &mut egui::Ui, d: &DeviceView) {
         ui.horizontal(|ui| {
             ui.allocate_ui_with_layout(
-                Vec2::new((ui.available_width() - 170.0).max(220.0), 96.0),
+                Vec2::new((ui.available_width() - 170.0).max(220.0), 104.0),
                 egui::Layout::top_down(egui::Align::LEFT),
                 |ui| {
-                    ui.label(egui::RichText::new(&d.name).size(18.0).color(theme::TEXT));
+                    ui.label(
+                        egui::RichText::new(&d.name)
+                            .size(18.0)
+                            .family(theme::familia_forte())
+                            .color(theme::TEXT),
+                    );
                     ui.add_space(6.0);
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
@@ -469,10 +514,10 @@ impl HidraApp {
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::TOP), |ui| {
                 ui.allocate_ui_with_layout(
-                    Vec2::new(170.0, 96.0),
+                    Vec2::new(170.0, 104.0),
                     egui::Layout::top_down(egui::Align::Center),
                     |ui| {
-                        device_art::draw(ui, d.kind, 96.0);
+                        device_art::draw(ui, d.kind, 104.0);
                     },
                 );
             });
@@ -492,6 +537,7 @@ impl HidraApp {
                                 ui.label(
                                     egui::RichText::new(p.to_string())
                                         .size(36.0)
+                                        .family(theme::familia_forte())
                                         .color(theme::TEXT),
                                 );
                                 ui.label(egui::RichText::new("%").size(15.0).color(theme::MUTED));
@@ -499,6 +545,7 @@ impl HidraApp {
                                 ui.label(
                                     egui::RichText::new(mv.to_string())
                                         .size(36.0)
+                                        .family(theme::familia_forte())
                                         .color(theme::TEXT),
                                 );
                                 ui.label(egui::RichText::new("mV").size(15.0).color(theme::MUTED));
@@ -547,8 +594,11 @@ impl HidraApp {
                             ui,
                             "Sensor",
                             &format!(
-                                "{} sensor(es) · faixa {}–{} · passo {}",
-                                dpi.sensors, dpi.min, dpi.max, dpi.step
+                                "{} · faixa {}–{} · passo {}",
+                                contar(dpi.sensors as usize, "sensor", "sensores"),
+                                dpi.min,
+                                dpi.max,
+                                dpi.step
                             ),
                             false,
                         );
@@ -558,8 +608,8 @@ impl HidraApp {
                 ui.add_space(6.0);
                 ui.separator();
                 egui::CollapsingHeader::new(
-                    egui::RichText::new(format!("Features ({})", d.features.len()))
-                        .size(11.5)
+                    egui::RichText::new(format!("Recursos ({})", d.features.len()))
+                        .size(12.0)
                         .color(theme::MUTED),
                 )
                 .show(ui, |ui| {
@@ -580,7 +630,7 @@ impl HidraApp {
         };
         card(ui, |ui| {
             card_title(ui, "DPI");
-            let mut resumo = format!("{} sensor(es)", dpi.sensors);
+            let mut resumo = contar(dpi.sensors as usize, "sensor", "sensores");
             if dpi.default > 0 {
                 resumo.push_str(&format!(" · padrão {}", dpi.default));
             }
@@ -595,6 +645,7 @@ impl HidraApp {
                 ui.label(
                     egui::RichText::new(self.dpi_draft.to_string())
                         .size(20.0)
+                        .family(theme::familia_forte())
                         .color(theme::TEXT),
                 );
                 ui.label(egui::RichText::new("DPI").size(12.0).color(theme::MUTED));
@@ -629,7 +680,7 @@ impl HidraApp {
                     "O sensor aplica na hora; o perfil onboard pode sobrescrever.",
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("Aplicar").clicked() {
+                    if primary_button(ui, "Aplicar").clicked() {
                         self.send(Action::SetDpi, &d.key, self.dpi_draft);
                         self.drafts_for = None;
                     }
@@ -649,12 +700,9 @@ impl HidraApp {
                     segmented(ui, &mut self.poll_draft, &items);
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
-                        muted(
-                            ui,
-                            "O firmware do G305 só aceita mudar pelo perfil onboard.",
-                        );
+                        muted(ui, "Se o firmware recusar, mude pelo perfil onboard.");
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.button("Aplicar").clicked() {
+                            if primary_button(ui, "Aplicar").clicked() {
                                 self.send(Action::SetReportRate, &d.key, self.poll_draft as u32);
                                 self.drafts_for = None;
                             }
@@ -719,7 +767,10 @@ impl HidraApp {
             });
             if let Some(rec) = &last_recorded {
                 ui.horizontal(|ui| {
-                    muted(ui, format!("{} evento(s):", rec.events.len()));
+                    muted(
+                        ui,
+                        format!("{}:", contar(rec.events.len(), "evento", "eventos")),
+                    );
                     ui.text_edit_singleline(&mut self.macro_name);
                     if ui.button("Salvar macro").clicked() {
                         let mut m = MacroDef {
@@ -741,7 +792,10 @@ impl HidraApp {
             for (i, m) in self.config.macros.iter().enumerate() {
                 ui.horizontal(|ui| {
                     ui.monospace(&m.name);
-                    muted(ui, format!("({} eventos)", m.events.len()));
+                    muted(
+                        ui,
+                        format!("({})", contar(m.events.len(), "evento", "eventos")),
+                    );
                     if ui.small_button("Tocar").clicked() {
                         let _ = self.macro_tx.send(MacroCmd::Play(m.clone()));
                     }
@@ -889,7 +943,8 @@ impl HidraApp {
             ui.add_space(8.0);
             ui.label(
                 egui::RichText::new("MICROFONE")
-                    .size(10.5)
+                    .size(11.0)
+                    .family(theme::familia_media())
                     .color(theme::MUTED),
             );
             ui.spacing_mut().slider_width = (ui.available_width() - 170.0).max(120.0);

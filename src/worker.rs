@@ -168,7 +168,11 @@ impl Worker {
         let mut shared = self.shared.lock().unwrap();
         shared.devices = views;
         shared.scanning = false;
-        shared.status = format!("{} dispositivo(s) HID++ encontrados", shared.devices.len());
+        shared.status = match shared.devices.len() {
+            0 => "nenhum dispositivo HID++".to_string(),
+            1 => "1 dispositivo HID++ encontrado".to_string(),
+            n => format!("{n} dispositivos HID++ encontrados"),
+        };
     }
 
     fn refresh_battery(&mut self) {

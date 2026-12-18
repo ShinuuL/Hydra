@@ -31,6 +31,11 @@ Arquivos: `src/gui.rs`, `src/theme.rs`, `src/device_art.rs`.
 - `apply(ctx)` configura `Visuals`, espaçamento, `animation_time = 0.2` e
   tipografia; carrega Noto Sans / Noto Sans Mono do sistema em runtime
   (fallback para o padrão do egui).
+- O egui não tem noção de peso de fonte: Noto Sans Medium e Bold são
+  registrados como famílias próprias (`familia_media()` e
+  `familia_forte()`); use `.family(...)` onde precisar de hierarquia real
+  (marca, nome do dispositivo, números grandes, título ativo do segmentado).
+- `SIDEBAR` (#050505) é o fundo só da coluna de dispositivos; `BG` fica no resto.
 - eframe 0.38: `ctx.set_theme(ThemePreference::Dark)` + `ctx.all_styles_mut(...)`;
   não existe mais `ctx.set_style`.
 - `card()` devolve o `Frame` padrão dos cards.
@@ -39,6 +44,10 @@ Arquivos: `src/gui.rs`, `src/theme.rs`, `src/device_art.rs`.
 
 - Ilustrações vetoriais originais (nada de foto da Logitech) desenhadas com o
   `Painter` do egui por tipo: mouse, headset, teclado, receptor, genérico.
+  As silhuetas seguem o produto real (G305 visto de cima, G535 de frente) com
+  beziers cúbicos amostrados em polígonos (`bezier` + `Shape::convex_polygon`).
+- Contraste pensado para OLED: corpo #1B1B1B, placa #292929, contorno #4A4A4A
+  e recesso #080808 - tons mais escuros somem no fundo preto.
 - Halo pulsante atrás com seno do tempo (`ui.input(|i| i.time)`), anel do fone
   respirando. Para animar, a janela repinta a cada 33 ms.
 
