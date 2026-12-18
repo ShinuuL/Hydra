@@ -16,9 +16,14 @@ const RECESSO: Color32 = Color32::from_rgb(0x08, 0x08, 0x08);
 pub fn draw(ui: &mut egui::Ui, kind: DeviceKind, height: f32) {
     let width = ui.available_width();
     let (resp, painter) = ui.allocate_painter(Vec2::new(width, height), egui::Sense::hover());
-    let rect = resp.rect;
-    let center = rect.center();
     let t = ui.input(|i| i.time) as f32;
+    draw_in(&painter, resp.rect, kind, t);
+}
+
+// Desenha num retângulo já alocado (usado pelos cards da grade).
+pub fn draw_in(painter: &egui::Painter, rect: egui::Rect, kind: DeviceKind, t: f32) {
+    let center = rect.center();
+    let height = rect.height();
     let pulse = ((t * 1.6).sin() * 0.5 + 0.5).clamp(0.0, 1.0);
 
     // halo pulsante atrás do desenho, bem discreto
@@ -35,11 +40,11 @@ pub fn draw(ui: &mut egui::Ui, kind: DeviceKind, height: f32) {
 
     let s = height / 140.0; // escala
     match kind {
-        DeviceKind::Mouse => mouse(&painter, center, s),
-        DeviceKind::Headset => headset(&painter, center, s, t),
-        DeviceKind::Keyboard => keyboard(&painter, center, s),
-        DeviceKind::Receiver => receiver(&painter, center, s),
-        DeviceKind::Other => generic(&painter, center, s),
+        DeviceKind::Mouse => mouse(painter, center, s),
+        DeviceKind::Headset => headset(painter, center, s, t),
+        DeviceKind::Keyboard => keyboard(painter, center, s),
+        DeviceKind::Receiver => receiver(painter, center, s),
+        DeviceKind::Other => generic(painter, center, s),
     }
 }
 

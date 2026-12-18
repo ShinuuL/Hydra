@@ -1,10 +1,14 @@
 # Frontend (GUI)
 
-Arquivos: `src/gui.rs`, `src/theme.rs`, `src/device_art.rs`.
+Arquivos: `src/gui.rs`, `src/theme.rs`, `src/device_art.rs`, `src/icons.rs`.
 
 ## gui.rs
 
 - `HidraApp` implementa `eframe::App` com `fn ui(&mut self, ui, frame)` (eframe 0.38).
+- Duas telas (`View`): `Inicio` (grade de cards com nome, status, ilustração
+  grande e seta; clicar abre o detalhe) e `Dispositivo` (sidebar + abas).
+- Trilho de ícones no canto esquerdo (`render_rail`, 56px): Início e o
+  dispositivo selecionado, o ativo num quadrado azul - imitando o rail do G HUB.
 - Layout: `Panel::top` (marca "Hid"+"ra" em duas cores + Atualizar + status),
   `Panel::left` (cards de dispositivo, largura fixa 292 por `exact_size`: o
   egui persistia uma largura arrastada minúscula quando era redimensionável),
@@ -50,6 +54,15 @@ Arquivos: `src/gui.rs`, `src/theme.rs`, `src/device_art.rs`.
   e recesso #080808 - tons mais escuros somem no fundo preto.
 - Halo pulsante atrás com seno do tempo (`ui.input(|i| i.time)`), anel do fone
   respirando. Para animar, a janela repinta a cada 33 ms.
+- `draw_in(painter, rect, kind, t)` desenha num retângulo já alocado; a grade
+  inicial usa isso em vez de criar um `Ui` filho.
+
+## icons.rs
+
+- Ícones vetoriais com um único estilo de traço (1.6px): `grade`, `mouse`,
+  `headset`, `bateria`, `seta`. Nada de fonte de ícones ou emoji.
+- Faders de áudio (`fader` em gui.rs): slider do egui com marcas de escala
+  desenhadas embaixo, no estilo do painel de microfone do G HUB.
 
 ## Mockups e decisão visual
 

@@ -5,6 +5,7 @@ mod config;
 mod device_art;
 mod gui;
 mod hidpp;
+mod icons;
 mod macros;
 mod theme;
 mod worker;

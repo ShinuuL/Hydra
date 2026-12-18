@@ -5,11 +5,12 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use eframe::egui;
-use egui::{Align2, Color32, CornerRadius, FontId, Vec2};
+use egui::{Align2, Color32, CornerRadius, FontId, Pos2, Rect, Vec2};
 
 use crate::audio;
 use crate::config::Config;
 use crate::device_art;
+use crate::icons;
 use crate::macros::{MacroCmd, MacroDef, MacroState, RemapRule};
 use crate::theme;
 use crate::worker::{Action, DeviceKey, DeviceKind, DeviceView, Job, Shared};
@@ -22,6 +23,12 @@ enum Tab {
     Audio,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum View {
+    Inicio,
+    Dispositivo,
+}
+
 pub struct HidraApp {
     shared: Arc<Mutex<Shared>>,
     worker_tx: Sender<Job>,
@@ -29,6 +36,7 @@ pub struct HidraApp {
     macro_tx: Sender<MacroCmd>,
     selected: Option<DeviceKey>,
     drafts_for: Option<DeviceKey>,
+    view: View,
     tab: Tab,
     config: Config,
     dpi_draft: u32,
@@ -357,6 +365,124 @@ fn device_card(ui: &mut egui::Ui, d: &DeviceView, selected: bool) -> egui::Respo
     resp
 }
 
+// Slider com marcas de escala embaixo, no estilo dos faders do painel de áudio.
+fn fader(ui: &mut egui::Ui, value: &mut u8, texto: &str) -> egui::Response {
+    ui.spacing_mut().slider_width = (ui.available_width() - 170.0).max(120.0);
+    let resp = ui.add(egui::Slider::new(value, 0..=100).suffix("%").text(texto));
+    let largura = ui.spacing().slider_width;
+    let (marcas, _) = ui.allocate_exact_size(Vec2::new(largura, 9.0), egui::Sense::hover());
+    let painter = ui.painter();
+    let x0 = marcas.left() + 6.0;
+    let y = marcas.top() + 1.0;
+    for i in 0..=20 {
+        let x = x0 + (largura - 12.0) * i as f32 / 20.0;
+        let alto = i % 5 == 0;
+        painter.vline(
+            x,
+            y..=y + if alto { 6.0 } else { 3.0 },
+            egui::Stroke::new(1.0, theme::BORDER),
+        );
+    }
+    resp
+}
+
+fn bateria_frac(b: &crate::hidpp::BatteryInfo) -> f32 {
+    b.percent
+        .map(|p| p as f32 / 100.0)
+        .or_else(|| b.millivolts.map(|mv| (mv as f32 - 3000.0) / 1200.0))
+        .unwrap_or(0.0)
+}
+
+// Card da grade inicial: nome, status, ilustração grande e seta de abrir.
+fn device_tile(ui: &mut egui::Ui, d: &DeviceView) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(296.0, 240.0), egui::Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &d.name));
+    let id = egui::Id::unique(("tile", &d.key.path, d.key.index));
+    let hover = ui
+        .ctx()
+        .animate_value_with_time(id, if resp.hovered() { 1.0 } else { 0.0 }, 0.15);
+    let painter = ui.painter();
+    painter.rect_filled(
+        rect,
+        CornerRadius::same(12),
+        theme::lerp_color(theme::SURFACE, theme::SURFACE2, hover),
+    );
+    painter.rect_stroke(
+        rect,
+        CornerRadius::same(12),
+        egui::Stroke::new(
+            1.0,
+            theme::lerp_color(theme::BORDER, Color32::from_rgb(0x38, 0x38, 0x38), hover),
+        ),
+        egui::StrokeKind::Inside,
+    );
+
+    painter.text(
+        rect.left_top() + Vec2::new(16.0, 13.0),
+        Align2::LEFT_TOP,
+        truncar(&d.name, 30),
+        FontId::new(13.5, theme::familia_media()),
+        theme::TEXT,
+    );
+
+    // linha de status: tipo e bateria
+    let mut x = rect.left() + 16.0;
+    let y = rect.top() + 36.0;
+    painter.text(
+        Pos2::new(x, y),
+        Align2::LEFT_TOP,
+        d.kind.label(),
+        FontId::proportional(11.0),
+        theme::MUTED,
+    );
+    x += 56.0;
+    if let Some(b) = &d.battery {
+        icons::bateria(
+            painter,
+            Rect::from_min_size(Pos2::new(x, y + 1.5), Vec2::new(18.0, 10.0)),
+            theme::MUTED,
+            bateria_frac(b),
+        );
+        x += 23.0;
+        let texto = b
+            .percent
+            .map(|p| format!("{p}%"))
+            .or_else(|| b.millivolts.map(|mv| format!("{mv} mV")));
+        if let Some(texto) = texto {
+            painter.text(
+                Pos2::new(x, y),
+                Align2::LEFT_TOP,
+                texto,
+                FontId::proportional(11.0),
+                theme::MUTED,
+            );
+        }
+    }
+
+    // ilustração do produto
+    let arte = Rect::from_min_max(
+        Pos2::new(rect.left(), rect.top() + 52.0),
+        Pos2::new(rect.right(), rect.bottom() - 30.0),
+    );
+    let t = ui.input(|i| i.time) as f32;
+    device_art::draw_in(painter, arte, d.kind, t);
+
+    // seta de abrir (o card inteiro é clicável)
+    let abrir = Rect::from_min_size(
+        Pos2::new(rect.right() - 40.0, rect.bottom() - 40.0),
+        Vec2::splat(24.0),
+    );
+    painter.rect_stroke(
+        abrir,
+        CornerRadius::same(6),
+        egui::Stroke::new(1.0, theme::BORDER),
+        egui::StrokeKind::Inside,
+    );
+    icons::seta(painter, abrir, theme::MUTED);
+
+    resp
+}
+
 impl HidraApp {
     pub fn new(
         cc: &eframe::CreationContext<'_>,
@@ -375,6 +501,7 @@ impl HidraApp {
             macro_tx,
             selected: None,
             drafts_for: None,
+            view: View::Inicio,
             tab: Tab::Status,
             config,
             dpi_draft: 0,
@@ -452,6 +579,93 @@ impl HidraApp {
             });
     }
 
+    fn render_rail(&mut self, ui: &mut egui::Ui, devices: &[DeviceView]) {
+        egui::Panel::left("trilho")
+            .exact_size(56.0)
+            .resizable(false)
+            .frame(
+                egui::Frame::new()
+                    .fill(theme::SIDEBAR)
+                    .inner_margin(egui::Margin::symmetric(8, 12)),
+            )
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 6.0;
+                self.rail_botao(ui, View::Inicio, icons::grade, "Início");
+                let selecionado = self
+                    .selected
+                    .as_ref()
+                    .and_then(|k| devices.iter().find(|d| &d.key == k));
+                if let Some(d) = selecionado {
+                    let icone: fn(&egui::Painter, Rect, Color32) = match d.kind {
+                        DeviceKind::Headset => icons::headset,
+                        _ => icons::mouse,
+                    };
+                    self.rail_botao(ui, View::Dispositivo, icone, &d.name);
+                }
+            });
+    }
+
+    fn rail_botao(
+        &mut self,
+        ui: &mut egui::Ui,
+        view: View,
+        icone: fn(&egui::Painter, Rect, Color32),
+        dica: &str,
+    ) {
+        let ativo = self.view == view;
+        let (rect, resp) = ui.allocate_exact_size(Vec2::splat(40.0), egui::Sense::click());
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, dica));
+        let painter = ui.painter();
+        if ativo {
+            painter.rect_filled(rect, CornerRadius::same(10), theme::ACCENT);
+        } else if resp.hovered() {
+            painter.rect_filled(rect, CornerRadius::same(10), theme::SURFACE2);
+        }
+        let cor = if ativo { Color32::WHITE } else { theme::MUTED };
+        icone(
+            painter,
+            Rect::from_center_size(rect.center(), Vec2::splat(18.0)),
+            cor,
+        );
+        if resp.clicked() {
+            self.view = view;
+        }
+        resp.on_hover_text(dica);
+    }
+
+    fn render_home(&mut self, ui: &mut egui::Ui, devices: &[DeviceView]) {
+        ui.add_space(2.0);
+        ui.label(
+            egui::RichText::new("Meus dispositivos")
+                .size(18.0)
+                .family(theme::familia_forte())
+                .color(theme::TEXT),
+        );
+        muted(ui, "Escolha um periférico para ajustar");
+        ui.add_space(14.0);
+        if devices.is_empty() {
+            ui.add_space(20.0);
+            muted(
+                ui,
+                "Nenhum dispositivo HID++ encontrado. Conecte um periférico e clique em Atualizar.",
+            );
+            return;
+        }
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(14.0, 14.0);
+            for d in devices {
+                if device_tile(ui, d).clicked() {
+                    self.selected = Some(d.key.clone());
+                    self.view = View::Dispositivo;
+                    self.tab = Tab::Status;
+                    self.config.selected_device = Some(d.name.clone());
+                    self.config.save();
+                    self.load_drafts(d);
+                }
+            }
+        });
+    }
+
     fn render_sidebar(&mut self, ui: &mut egui::Ui, devices: &[DeviceView]) {
         egui::Panel::left("dispositivos")
             .exact_size(292.0)
@@ -474,6 +688,7 @@ impl HidraApp {
                         let selected = self.selected.as_ref() == Some(&d.key);
                         if device_card(ui, d, selected).clicked() {
                             self.selected = Some(d.key.clone());
+                            self.view = View::Dispositivo;
                             self.tab = Tab::Status;
                             self.config.selected_device = Some(d.name.clone());
                             self.config.save();
@@ -913,8 +1128,7 @@ impl HidraApp {
         card(ui, |ui| {
             card_title(ui, "SIDETONE");
             if d.sidetone.is_some() {
-                ui.spacing_mut().slider_width = (ui.available_width() - 130.0).max(120.0);
-                let r = ui.add(egui::Slider::new(&mut self.side_draft, 0..=100).suffix("%"));
+                let r = fader(ui, &mut self.side_draft, "");
                 if r.drag_stopped() {
                     self.send(Action::SetSidetone, &d.key, self.side_draft as u32);
                     self.drafts_for = None;
@@ -926,12 +1140,7 @@ impl HidraApp {
         ui.add_space(10.0);
         card(ui, |ui| {
             card_title(ui, "SAÍDA DE ÁUDIO · PIPEWIRE");
-            ui.spacing_mut().slider_width = (ui.available_width() - 170.0).max(120.0);
-            let r = ui.add(
-                egui::Slider::new(&mut self.vol, 0..=100)
-                    .suffix("%")
-                    .text("volume"),
-            );
+            let r = fader(ui, &mut self.vol, "volume");
             if r.changed() {
                 audio::set_sink_volume(self.vol);
                 self.last_audio_edit = Instant::now();
@@ -947,12 +1156,7 @@ impl HidraApp {
                     .family(theme::familia_media())
                     .color(theme::MUTED),
             );
-            ui.spacing_mut().slider_width = (ui.available_width() - 170.0).max(120.0);
-            let r = ui.add(
-                egui::Slider::new(&mut self.mic, 0..=100)
-                    .suffix("%")
-                    .text("volume"),
-            );
+            let r = fader(ui, &mut self.mic, "volume");
             if r.changed() {
                 audio::set_mic_volume(self.mic);
                 self.last_audio_edit = Instant::now();
@@ -1005,7 +1209,10 @@ impl eframe::App for HidraApp {
         }
 
         self.render_top(ui, &status, scanning);
-        self.render_sidebar(ui, &devices);
+        self.render_rail(ui, &devices);
+        if self.view == View::Dispositivo {
+            self.render_sidebar(ui, &devices);
+        }
 
         egui::CentralPanel::default()
             .frame(
@@ -1014,6 +1221,10 @@ impl eframe::App for HidraApp {
                     .inner_margin(egui::Margin::symmetric(24, 18)),
             )
             .show(ui, |ui| {
+                if self.view == View::Inicio {
+                    self.render_home(ui, &devices);
+                    return;
+                }
                 let Some(d) = selected_view else {
                     ui.centered_and_justified(|ui| {
                         muted(
